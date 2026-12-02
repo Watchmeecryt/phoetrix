@@ -5,6 +5,7 @@ import { Loader } from '@/components/Brand';
 import { FundingCountdown, FundingDetail } from '@/components/FundingDetail';
 import { Depth, Gauge, LiqLevels, PALETTE, TSChart, UP, DOWN } from '@/components/Chart';
 import { MarketSelect } from '@/components/MarketSelect';
+import { ShareCardButton } from '@/components/ShareCard';
 import { Empty, Kpi, Panel, Seg, Sym, inRange, type Range, clampRange, historyStartOf } from '@/components/ui';
 import { useApi } from '@/components/useApi';
 import { OrderBook, Tape, useStream } from '@/app/live/LiveView';
@@ -62,7 +63,10 @@ export function MarketDetail({ symbol }: { symbol: string }) {
           <h2><Sym symbol={symbol} logo={m?.logo} name={m?.name} /></h2>
           <p>{m ? `${m.sector} · ${m.status} · up to ${m.maxLeverage}× leverage` : 'Loading market…'}</p>
         </div>
-        <MarketSelect markets={markets ?? []} value={symbol} onChange={(s) => router.push(`/markets/${s}`)} />
+        <div className="hero-actions">
+          <MarketSelect markets={markets ?? []} value={symbol} onChange={(s) => router.push(`/markets/${s}`)} />
+          <ShareCardButton symbol={symbol} kind="market" />
+        </div>
       </div>
       <div className="grid g-kpi">
         <Kpi label="Mark price" tip="Phoenix's mark price, used for PnL and liquidations." value={price(m?.mark)} sub={<span className={(m?.change24h ?? 0) >= 0 ? 'up' : 'down'}>{pct(m?.change24h)} in 24h</span>} />

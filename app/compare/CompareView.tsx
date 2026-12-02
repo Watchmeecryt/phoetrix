@@ -8,6 +8,8 @@ import { num, pct, price, usd } from '@/lib/fmt';
 import type { ComparePayload, Lead, VenueMarket } from '@/lib/compareTypes';
 import { VENUE_BY_ID, VENUE_GROUPS, type VenueId } from '@/lib/venues';
 import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { ShareCardButton } from '@/components/ShareCard';
 
 const PAGE = 8;
 
@@ -82,8 +84,8 @@ function ShareRows({ title, rows, pick, tip }: { title: string; rows: VenueMarke
   );
 }
 
-export function CompareView({ initial }: { initial: ComparePayload | null }) {
-  const [symbol, setSymbol] = useState(initial?.selected ?? 'BTC');
+export function CompareView({ initial, symbolParam }: { initial: ComparePayload | null; symbolParam?: string }) {
+  const [symbol, setSymbol] = useState(symbolParam || initial?.selected || 'BTC');
   const [fPage, setFPage] = useState(1);
   const [gPage, setGPage] = useState(1);
   const { data, error } = useApi<ComparePayload>(`/api/compare?symbol=${encodeURIComponent(symbol)}`, {
@@ -141,7 +143,11 @@ export function CompareView({ initial }: { initial: ComparePayload | null }) {
           <h2>Compare exchanges</h2>
           <p>Phoenix against other on-chain perp venues and the big centralized exchanges, on the markets they share. Volume, open interest and funding first, then order books, fees and every figure.</p>
         </div>
-        <MarketSelect markets={markets} value={symbol} onChange={(s) => { setSymbol(s); setFPage(1); }} label="Compare market" />
+        <div className="hero-actions">
+          <MarketSelect markets={markets} value={symbol} onChange={(s) => { setSymbol(s); setFPage(1); }} label="Compare market" />
+          <ShareCardButton symbol={data.selected} kind="compare" />
+          <Link className="btn" href={`/alerts?symbol=${encodeURIComponent(data.selected)}`}>Set an alert</Link>
+        </div>
       </div>
 
       <section className="rank-strip" aria-label="Phoenix rank">
