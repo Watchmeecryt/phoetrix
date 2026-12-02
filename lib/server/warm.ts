@@ -1,7 +1,7 @@
 // Keeps every page's data hot: prewarms at boot and refreshes on a schedule, all at
 // background priority so user requests always go first.
 import { runBg, type BgPrio } from './cache';
-import { getCandles, getCatalog, getFundingHistory, getMarkets, getPulse, getTrader, loadLeadersPublic, getLeaderboard } from './phoenix';
+import { backfillFunding, getCandles, getCatalog, getFundingBoard, getFundingHistory, getMarkets, getPulse, getTrader, loadLeadersPublic, getLeaderboard } from './phoenix';
 import { getAnalytics, getExchangeStats, getGlobal, getLlama, getMarketVolumes, getTraderStats } from './extra';
 
 const CANDLE_LIMIT = { '1h': 168, '15m': 192, '1d': 120 } as const;
@@ -34,11 +34,11 @@ export function startWarm() {
   // Default Funding history selection (top names by volume) + 1h candles/premium for the same set, first.
   every(3 * 60_000, 1_500, async () => {
     const syms = (await bySymbolVolume()).slice(0, 8);
-    await pool(syms, 2, (s) => getFundingHistory(s));
+    await pool(syms, 2, (s) => backfillFunding(s));
     await pool(syms, 2, (s) => getCandles(s, '1h', CANDLE_LIMIT['1h']));
   }, 1);
   // Page-level aggregates.
-  every(60_000, 1_000, () => Promise.allSettled([getCatalog(), getMarkets(), getPulse(), getExchangeStats(), getAnalytics(), getMarketVolumes()]));
+  every(60_000, 1_000, () => Promise.allSettled([getCatalog(), getMarkets(), getPulse(), getExchangeStats(), getAnalytics(), getMarketVolumes(), getFundingBoard()]));
   every(5 * 60_000, 4_000, () => Promise.allSettled([getLlama(), getGlobal(), getTraderStats()]));
   // Candles (price, volume, trade-vs-mark premium): the 30 busiest markets every 5 min,
   // every market every 30 min. Phoenix allows ~2 requests/s, so the budget is shared carefully.
@@ -53,7 +53,7 @@ export function startWarm() {
   every(30 * 60_000, 60_000, async () => {
     const syms = await bySymbolVolume();
     await pool(syms, 2, (s) => getCandles(s, '1d', CANDLE_LIMIT['1d']));
-    await pool(syms, 2, (s) => getFundingHistory(s));
+    await pool(syms, 2, (s) => backfillFunding(s));
   }, 3);
   // Leaderboard and its common sorts, then the top wallets for Versus / profiles.
   every(10 * 60_000, 10_000, async () => {

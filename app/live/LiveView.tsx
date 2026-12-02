@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Chart } from '@/components/Chart';
 import { Empty, Kpi, Panel, Seg, Sym } from '@/components/ui';
+import { MarketSelect } from '@/components/MarketSelect';
 import { useApi } from '@/components/useApi';
 import { ago, day, explorerTx, num, pct, price, usd } from '@/lib/fmt';
 import type { Book, Fill, MarketRow } from '@/lib/types';
@@ -108,10 +109,7 @@ export function LiveView({ symbol }: { symbol: string | null }) {
   const top = useMemo(() => (markets ?? []).slice(0, 12), [markets]);
 
   const picker = (
-    <select className="input" value={symbol ?? ''} onChange={(e) => router.push(e.target.value ? `/markets/${e.target.value}` : "/live")} aria-label="Choose market">
-      <option value="">All markets</option>
-      {(markets ?? []).map((x) => <option key={x.symbol} value={x.symbol}>{x.symbol} · {x.name}</option>)}
-    </select>
+    <MarketSelect markets={markets ?? []} value={symbol ?? ''} allowEmpty emptyLabel="All markets" onChange={(s) => router.push(s ? `/markets/${s}` : '/live')} />
   );
   const status = <span className="note"><span className={`live-dot ${live ? '' : 'off'}`} /> {live ? 'Live' : 'Connecting'}</span>;
 

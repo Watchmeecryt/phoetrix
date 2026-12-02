@@ -1,5 +1,5 @@
 import 'server-only';
-import { cached, peek, phoenixBg, phoenixGet, registerPersist, runBg } from './cache';
+import { cached, peek, phoenixBg, phoenixGet, registerPersist, runBg, writeCache } from './cache';
 import { ensureHub, hubStats, normalizeFill, seedTape, hubTape, hubBook, type RawStats } from './hub';
 import type { Book, Fill, LeaderEntry, MarketRow, VolumeSeries, Window } from '../types';
 import { buildTrader, PNL_LIMIT, traderPaths, type StateResp, type TraderCtx, type TraderRaw } from '../traderBuild';
@@ -269,15 +269,79 @@ export async function getPulse() {
 
 /* ---------------- Funding & candles ---------------- */
 
+type FundingPt = { t: number; rate: number };
+const FUNDING_TTL = 5 * 60_000;
+const FUNDING_PAGE_MS = 8 * 86400000;
+const FUNDING_TARGET_MS = 35 * 86400000; // a little over a month, for the 1M chart
+
+function parseFundingPoints(r: { points?: { timestamp: number; fundingRate: string }[] }): FundingPt[] {
+  // fundingRate is in basis points per hour (= fundingAmountPerUnit / markPrice × 10,000); convert to %.
+  return (r.points ?? []).map((p) => ({ t: p.timestamp * 1000, rate: Number(p.fundingRate) / 100 }));
+}
+function mergeFunding(a: FundingPt[], b: FundingPt[]) {
+  const m = new Map<number, FundingPt>();
+  for (const p of a) m.set(p.t, p);
+  for (const p of b) m.set(p.t, p);
+  return [...m.values()].sort((x, y) => x.t - y.t);
+}
+async function fetchFundingPage(symbol: string, startMs?: number, endMs?: number, bg = false) {
+  const q = startMs != null && endMs != null ? `?startTime=${startMs}&endTime=${endMs}` : '';
+  const path = `/v1/funding/overview/${encodeURIComponent(symbol)}${q}`;
+  const get = bg ? phoenixBg : phoenixGet;
+  return parseFundingPoints(await get<{ points: { timestamp: number; fundingRate: string }[] }>(path));
+}
+
 export async function getFundingHistory(symbol: string) {
-  return cached(`funding:${symbol}`, 5 * 60_000, async () => {
-    const r = await phoenixGet<{ points: { timestamp: number; fundingRate: string }[] }>(
-      `/v1/funding/overview/${encodeURIComponent(symbol)}`,
-    );
-    // fundingRate here is in basis points per hour (= fundingAmountPerUnit / markPrice × 10,000); convert to %.
-    return r.points.map((p) => ({ t: p.timestamp * 1000, rate: Number(p.fundingRate) / 100 }));
+  return cached(`funding:${symbol}`, FUNDING_TTL, async () => {
+    const prev = peek<FundingPt[]>(`funding:${symbol}`)?.value ?? [];
+    const latest = await fetchFundingPage(symbol);
+    let merged = mergeFunding(prev, latest);
+    // One extra older page on the request path so 14d appears quickly; backfillFunding fills out the month.
+    const span = merged.length ? merged[merged.length - 1].t - merged[0].t : 0;
+    if (span < FUNDING_TARGET_MS && merged.length) {
+      const end = merged[0].t;
+      const more = await fetchFundingPage(symbol, end - FUNDING_PAGE_MS, end).catch(() => [] as FundingPt[]);
+      merged = mergeFunding(merged, more);
+    }
+    return merged;
+  }, 14 * 86400000);
+}
+
+/** Page backwards through Phoenix funding history until we have about a month (or Phoenix runs out). */
+export async function backfillFunding(symbol: string) {
+  let have = peek<FundingPt[]>(`funding:${symbol}`)?.value ?? [];
+  if (have.length < 24) have = await getFundingHistory(symbol);
+  for (let i = 0; i < 8; i++) {
+    if (!have.length) break;
+    const span = have[have.length - 1].t - have[0].t;
+    if (span >= FUNDING_TARGET_MS) break;
+    const end = have[0].t;
+    const more = await fetchFundingPage(symbol, end - FUNDING_PAGE_MS, end, true).catch(() => [] as FundingPt[]);
+    if (!more.length) break;
+    const next = mergeFunding(have, more);
+    if (next[0].t >= have[0].t) break;
+    have = next;
+    writeCache(`funding:${symbol}`, FUNDING_TTL, have);
+  }
+  return have;
+}
+
+function avgRate(pts: FundingPt[], ms: number) {
+  const cut = Date.now() - ms;
+  const w = pts.filter((p) => p.t >= cut);
+  if (!w.length) return null;
+  return w.reduce((s, p) => s + p.rate, 0) / w.length;
+}
+
+/** Markets plus 24h and 7d average hourly rates from cached history (instant; no wait on Phoenix). */
+export async function getFundingBoard() {
+  const markets = await getMarkets();
+  return markets.map((m) => {
+    const pts = peek<FundingPt[]>(`funding:${m.symbol}`)?.value ?? [];
+    return { ...m, avg24h: avgRate(pts, 86400000), avg7d: avgRate(pts, 7 * 86400000), historyFrom: pts[0]?.t ?? null, historyTo: pts.at(-1)?.t ?? null };
   });
 }
+
 
 export async function getCandles(symbol: string, timeframe: '1h' | '15m' | '1d' = '1h', limit = 168) {
   return cached(`candles:${symbol}:${timeframe}:${limit}`, 60_000, async () => {

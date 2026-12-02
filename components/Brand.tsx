@@ -8,6 +8,9 @@ const BARS = [
   { x: 37.5, y: 27.5, h: 25 },
 ];
 const CUT = BARS.map((b) => `M${b.x} ${b.y}h5.5v${b.h}h-5.5z`).join(' ');
+export function markSvgMarkup(size = 18, color = '#ff8a1f') {
+  return `<svg viewBox="0 0 64 64" width="${size}" height="${size}" aria-hidden="true"><path fill="${color}" fill-rule="evenodd" d="${MARK_PATH} ${CUT}"/></svg>`;
+}
 
 /** Full-colour mark. mono=true uses currentColor (for watermarks). */
 export function Mark({ size = 28, mono = false, className = '' }: { size?: number | string; mono?: boolean; className?: string }) {

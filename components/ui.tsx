@@ -1,25 +1,38 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useState, type ReactNode } from 'react';
-import { IExpand } from './icons';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ICamera, IExpand } from './icons';
+import { snapshotPanel } from './Snapshot';
 import { Loader } from './Brand';
 import { short, explorerAddr } from '@/lib/fmt';
 
-export function Panel({ title, note, right, children, pad = false, id, tip, expandable = false, className = '', toolbar }: { title: string; note?: ReactNode; right?: ReactNode; children: ReactNode; pad?: boolean; id?: string; tip?: string; expandable?: boolean; className?: string; toolbar?: ReactNode }) {
+export function Panel({ title, note, right, children, pad = false, id, tip, expandable = false, snapshot = true, className = '', toolbar }: { title: string; note?: ReactNode; right?: ReactNode; children: ReactNode; pad?: boolean; id?: string; tip?: string; expandable?: boolean; snapshot?: boolean; className?: string; toolbar?: ReactNode }) {
   const [full, setFull] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const box = useRef<HTMLElement>(null);
   useEffect(() => {
     if (!full) return;
     const k = (e: KeyboardEvent) => e.key === 'Escape' && setFull(false);
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [full]);
+  const save = async () => {
+    if (!box.current || saving) return;
+    setSaving(true);
+    try { await snapshotPanel(box.current, title); } finally { setSaving(false); }
+  };
   return (
-    <section className={`panel ${full ? 'full' : ''} ${className}`} id={id}>
+    <section ref={box} className={`panel ${full ? 'full' : ''} ${className}`} id={id}>
       <div className="panel-h">
         <h2>{title}{tip ? <Tip text={tip} /> : null}</h2>
         {note ? <span className="note">{note}</span> : null}
         <span className="sp" />
         {right}
+        {snapshot ? (
+          <button type="button" className="x-btn" onClick={save} disabled={saving} aria-label="Save chart as image" title="Save chart as image">
+            <ICamera />
+          </button>
+        ) : null}
         {expandable ? (
           <button type="button" className="x-btn" onClick={() => setFull((f) => !f)} aria-label={full ? 'Close full screen' : 'Full screen'} title={full ? 'Close (Esc)' : 'Full screen'}>
             {full ? '✕' : <IExpand />}

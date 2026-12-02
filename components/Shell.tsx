@@ -6,7 +6,7 @@ import {
   IBuilding, ICollapse, IDrop, IFees, IFunding, IGlobe, ILayers, ILive, IMarkets, IMenu, IMoon, IOverview, ISearch, IShield, ISun, ITrophy, IUser, IVersus,
 } from './icons';
 import { Ticker } from './Ticker';
-import { WalletButton, WalletProvider } from './Wallet';
+import { WalletProvider } from './Wallet';
 import type { MarketRow } from '@/lib/types';
 
 export const NAV_GROUPS = [
@@ -218,7 +218,6 @@ export function Shell({ children }: { children: ReactNode }) {
                 <ISearch /><span className="hide-sm">Search markets, wallets…</span><kbd className="hide-sm">⌘K</kbd>
               </button>
               <ThemeToggle />
-              <WalletButton />
               <a className="btn primary hide-sm" href="https://www.phoenix.trade" target="_blank" rel="noreferrer">Trade ↗</a>
             </div>
             <Ticker />

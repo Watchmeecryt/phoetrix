@@ -22,5 +22,6 @@ export const ILayers = (p: P) => (<svg {...base} {...p}><path d="m12 3 9 5-9 5-9
 export const IBuilding = (p: P) => (<svg {...base} {...p}><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20" /></svg>);
 export const ICollapse = (p: P) => (<svg {...base} {...p}><path d="M4 4v16M9 4h11v16H9zM15 9l-3 3 3 3" /></svg>);
 export const IExpand = (p: P) => (<svg {...base} {...p}><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>);
+export const ICamera = (p: P) => (<svg {...base} {...p}><path d="M3 8h4l2-3h6l2 3h4v12H3z" /><circle cx="12" cy="14" r="3.6" /></svg>);
 export const IOverview = (p: P) => (<svg {...base} {...p}><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z" /></svg>);
 export const IRefresh = (p: P) => (<svg {...base} {...p}><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg>);

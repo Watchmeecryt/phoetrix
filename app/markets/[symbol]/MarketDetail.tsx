@@ -2,7 +2,9 @@
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Loader } from '@/components/Brand';
+import { FundingCountdown, FundingDetail } from '@/components/FundingDetail';
 import { Depth, Gauge, LiqLevels, PALETTE, TSChart, UP, DOWN } from '@/components/Chart';
+import { MarketSelect } from '@/components/MarketSelect';
 import { Empty, Kpi, Panel, Seg, Sym, inRange, type Range } from '@/components/ui';
 import { useApi } from '@/components/useApi';
 import { OrderBook, Tape, useStream } from '@/app/live/LiveView';
@@ -13,13 +15,6 @@ type Candle = { t: number; o: number; h: number; l: number; c: number; v: number
 type LiqMap = { ready: boolean; symbol: string; mark: number; rows: { price: number; long: number; short: number }[]; source?: 'positions' | 'fills' | 'none' };
 const tfFmt = (tf: string) => (t: number) => (tf === '1d' ? day(t) : new Date(t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }));
 
-function Countdown({ to }: { to: number | null }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
-  if (!to) return <>—</>;
-  const s = Math.max(0, Math.round((to - now) / 1000));
-  return <>{String(Math.floor(s / 60)).padStart(2, '0')}:{String(s % 60).padStart(2, '0')}</>;
-}
 
 export function MarketDetail({ symbol }: { symbol: string }) {
   const router = useRouter();
@@ -65,16 +60,14 @@ export function MarketDetail({ symbol }: { symbol: string }) {
           <h2><Sym symbol={symbol} logo={m?.logo} name={m?.name} /></h2>
           <p>{m ? `${m.sector} · ${m.status} · up to ${m.maxLeverage}× leverage` : 'Loading market…'}</p>
         </div>
-        <select className="input" value={symbol} onChange={(e) => router.push(`/markets/${e.target.value}`)} aria-label="Choose market">
-          {(markets ?? []).map((x) => <option key={x.symbol} value={x.symbol}>{x.symbol} · {x.name}</option>)}
-        </select>
+        <MarketSelect markets={markets ?? []} value={symbol} onChange={(s) => router.push(`/markets/${s}`)} />
       </div>
       <div className="grid g-kpi">
         <Kpi label="Mark price" tip="Phoenix's mark price, used for PnL and liquidations." value={price(m?.mark)} sub={<span className={(m?.change24h ?? 0) >= 0 ? 'up' : 'down'}>{pct(m?.change24h)} in 24h</span>} />
         <Kpi label="24h range" tip="Lowest and highest trade over the last 24 hourly candles." value={range24 ? <span style={{ fontSize: 16 }}>{price(range24.lo)} – {price(range24.hi)}</span> : '—'} sub={range24 ? `${num(range24.trades, 0)} trades` : ''} />
         <Kpi label="24h volume" tip="Value traded in the last 24 hours." value={usd(m?.volume24h)} />
         <Kpi label="Open interest" tip="Value of open positions, and how much of Phoenix's open-interest cap is used." value={usd(m?.oiUsd)} sub={m?.util != null ? `${pct(m.util, 1, false)} of ${usd(m.oiCapUsd)} cap` : m ? `${num(m.oiBase, 2)} ${symbol}` : ''} />
-        <Kpi label="Funding / 8h" tip="Current funding over 8 hours; positive means longs pay shorts. Paid every hour." value={<span className={(m?.funding8h ?? 0) >= 0 ? 'up' : 'down'}>{pct(m?.funding8h, 4)}</span>} sub={<>{pct(m?.fundingApr, 1)} a year · next in <Countdown to={m?.nextFunding ?? null} /></>} />
+        <Kpi label="Funding / 1h" tip="Live 1-hour funding rate. Positive means longs pay shorts; negative means shorts pay longs. Paid every hour." value={<span className={(m?.fundingHourly ?? 0) >= 0 ? 'up' : 'down'}>{pct(m?.fundingHourly, 5)}</span>} sub={m ? <>{m.fundingHourly >= 0 ? 'Longs pay' : 'Shorts pay'} · next <FundingCountdown to={m.nextFunding} compact /></> : ''} />
         <Kpi label="Mark vs oracle" tip="How far Phoenix's mark price sits from the external oracle price." value={basis != null ? <span className={basis >= 0 ? 'up' : 'down'}>{pct(basis, 3)}</span> : '—'} sub={m?.oracle ? `oracle ${price(m.oracle)}` : 'no oracle price'} />
         <Kpi label="Spread" tip="Gap between the best ask and best bid, in basis points of the mid price." value={spreadBps != null ? `${spreadBps.toFixed(1)} bps` : '—'} sub={book?.mid ? `mid ${price(book.mid)}` : ''} />
         <Kpi label="Fees" tip="Phoenix's listed maker and taker fees on this market." value={m ? `${(m.takerFee * 100).toFixed(3)}%` : '—'} sub={m ? `taker · maker ${(m.makerFee * 100).toFixed(3)}%` : ''} />
@@ -90,10 +83,15 @@ export function MarketDetail({ symbol }: { symbol: string }) {
           yDomain={metric === 'price' ? ['auto', 'auto'] : [0, 'auto']} />
       </Panel>
 
+      <FundingDetail market={m ?? null} loading={!m} />
+
       <div className="grid g-2 wide-3">
-        <Panel title="Funding history" expandable tip="Phoenix's hourly funding rate per period (bars) and the running total paid by longs (line). Positive = longs pay." pad
-          right={<Seg label="Range" value={fRange} onChange={setFRange} options={[{ v: '1D', l: '24H' }, { v: '7D', l: '7D' }, { v: 'ALL', l: 'All' }]} />}>
-          <TSChart key={fRange} data={fRows} loading={!funding || fLoad ? (fErr ? 'Retrying funding history…' : 'Loading funding history…') : false} empty="No funding periods in this range." height={280} fmtX={day} fmtY={(v) => `${v.toFixed(4)}%`} fmtY2={(v) => `${v.toFixed(2)}%`} zero brush
+        <Panel title="Funding history" expandable tip="Phoenix's hourly funding rate per period (bars) and the running total paid by longs (line). Positive = longs pay. 24 hours, 7 days and 1 month use real payments from Phoenix." pad
+          right={<Seg label="Range" value={fRange} onChange={setFRange} options={[{ v: '1D', l: '24H' }, { v: '7D', l: '7D' }, { v: '30D', l: '1M' }, { v: 'ALL', l: 'All' }]} />}>
+          {fRange === '30D' && fRows.length > 0 && (fRows[fRows.length-1].t - fRows[0].t) < 25*86400000 ? <p className="muted" style={{ margin: '0 0 8px', fontSize: 12 }}>Loading older payments so the 1-month view can fill in…</p> : null}
+          <TSChart key={fRange} data={fRows} loading={!funding || fLoad ? (fErr ? 'Retrying funding history…' : 'Loading funding history…') : false} empty="No funding periods in this range." height={280}
+            fmtX={fRange === '1D' ? (t: number) => new Date(t).toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC' : day}
+            fmtY={(v) => `${v.toFixed(4)}%`} fmtY2={(v) => `${v.toFixed(2)}%`} zero brush
             series={[{ key: 'rate', name: 'Rate / hour', kind: 'bar', color: UP, signColor: true }, { key: 'cum', name: 'Cumulative', kind: 'line', axis: 'right', color: PALETTE[0] }]} />
         </Panel>
         <Panel title="Trade vs mark premium" expandable tip="How far each candle's last trade closed above (+) or below (−) the mark price, in basis points." pad>

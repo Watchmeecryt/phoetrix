@@ -167,6 +167,11 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
   return running;
 }
 
+/** Write a value into the in-memory cache (used when a background job extends a series). */
+export function writeCache(key: string, ttlMs: number, value: unknown) {
+  store.set(key, { at: Date.now(), ttl: ttlMs, value });
+}
+
 /** Peek at a cached value without fetching. */
 export function peek<T>(key: string): { value: T; at: number } | null {
   const h = store.get(key);
