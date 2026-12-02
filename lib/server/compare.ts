@@ -187,11 +187,13 @@ type ExMkt = {
 
 async function loadExtended(): Promise<Listed[]> {
   return cached('compare:ex-board', 60_000, async () => {
-    const r = await extGet<{ markets?: ExMkt[] } | ExMkt[]>(`${EX}/info/markets`);
-    const list = Array.isArray(r) ? r : (r.markets ?? []);
+    const r = await extGet<{ markets?: ExMkt[]; data?: ExMkt[] } | ExMkt[]>(`${EX}/info/markets`);
+    const list = Array.isArray(r) ? r : (r.data ?? r.markets ?? []);
     const out: Listed[] = [];
     for (const m of list) {
       const native = String(m.name ?? '');
+      const typ = String((m as { type?: string }).type ?? 'PERPETUAL').toUpperCase();
+      if (typ && typ !== 'PERPETUAL') continue;
       const st = m.marketStats ?? {};
       const mark = num(st.markPrice ?? st.lastPrice);
       if (!native || !(mark > 0)) continue;
@@ -260,9 +262,10 @@ async function bookLighter(marketId: number): Promise<BookMetrics | null> {
 
 async function bookExtended(native: string): Promise<BookMetrics | null> {
   return cached(`compare-book:ex:${native}`, 8_000, async () => {
-    const r = await extGet<{ bid?: { price: string | number; qty: string | number }[]; ask?: { price: string | number; qty: string | number }[] }>(`${EX}/info/markets/${encodeURIComponent(native)}/orderbook`);
-    const bids = (r.bid ?? []).map((l) => ({ px: num(l.price), qty: num(l.qty) }));
-    const asks = (r.ask ?? []).map((l) => ({ px: num(l.price), qty: num(l.qty) }));
+    const r = await extGet<{ bid?: { price: string | number; qty: string | number }[]; ask?: { price: string | number; qty: string | number }[]; data?: { bid?: { price: string | number; qty: string | number }[]; ask?: { price: string | number; qty: string | number }[] } }>(`${EX}/info/markets/${encodeURIComponent(native)}/orderbook`);
+    const book = r.data ?? r;
+    const bids = (book.bid ?? []).map((l) => ({ px: num(l.price), qty: num(l.qty) }));
+    const asks = (book.ask ?? []).map((l) => ({ px: num(l.price), qty: num(l.qty) }));
     return bookMetrics(bids, asks);
   });
 }
