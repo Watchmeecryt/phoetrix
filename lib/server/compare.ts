@@ -543,7 +543,8 @@ async function loadPacifica(): Promise<Listed[]> {
     for (const m of r.data ?? []) {
       const native = String(m.symbol ?? '');
       const mark = num(m.mark);
-      if (!native || !(mark > 0)) continue;
+      // Spot pairs such as SOL-USDC share this feed; keep perps only.
+      if (!native || native.includes('-') || !(mark > 0)) continue;
       const f = m.funding != null ? perInterval(num(m.funding), 1) : { fundingHourly: null, fundingYearly: null };
       out.push({ venue: 'pacifica', canon: canon(native), native, mark, volume24h: num(m.volume_24h), oiUsd: num(m.open_interest) * mark, ...f, fees: null, isRwa: false });
     }
