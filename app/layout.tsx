@@ -11,14 +11,14 @@ const description = 'Live Phoenix perps analytics on Solana: market pulse, scree
 
 export const metadata: Metadata = {
   metadataBase: new URL(site),
-  title: { default: 'Emberscope · Phoenix perps analytics', template: '%s · Emberscope' },
+  title: { default: 'Phoetrix · Phoenix perps analytics', template: '%s · Phoetrix' },
   description,
-  openGraph: { title: 'Emberscope · Phoenix perps analytics', description, images: [{ url: '/og.png', width: 1200, height: 630 }], type: 'website' },
-  twitter: { card: 'summary_large_image', title: 'Emberscope · Phoenix perps analytics', description, images: ['/og.png'] },
+  openGraph: { title: 'Phoetrix · Phoenix perps analytics', description, images: [{ url: '/og.png', width: 1200, height: 630 }], type: 'website' },
+  twitter: { card: 'summary_large_image', title: 'Phoetrix · Phoenix perps analytics', description, images: ['/og.png'] },
 };
 export const viewport: Viewport = { themeColor: '#ff7a00', width: 'device-width', initialScale: 1 };
 
-const themeScript = `try{var t=localStorage.getItem('es-theme');if(!t&&window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)t='light';document.documentElement.dataset.theme=t==='light'?'light':'dark'}catch(e){document.documentElement.dataset.theme='dark'}`;
+const themeScript = `try{var t=(localStorage.getItem('pt-theme')||localStorage.getItem('es-theme'));if(!t&&window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)t='light';document.documentElement.dataset.theme=t==='light'?'light':'dark'}catch(e){document.documentElement.dataset.theme='dark'}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

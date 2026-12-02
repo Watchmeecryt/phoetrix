@@ -50,7 +50,7 @@ function isOn(href: string, path: string) {
 function title(path: string) {
   if (path.startsWith('/markets/')) return `Market · ${decodeURIComponent(path.split('/')[2] || '')}`;
   if (path.startsWith('/trader/')) return 'Trader profile';
-  return NAV.find((n) => isOn(n.href, path))?.label ?? 'Emberscope';
+  return NAV.find((n) => isOn(n.href, path))?.label ?? 'Phoetrix';
 }
 
 function ThemeToggle() {
@@ -59,7 +59,7 @@ function ThemeToggle() {
   const flip = () => {
     const next = theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
-    localStorage.setItem('es-theme', next);
+    localStorage.setItem('pt-theme', next);
     setTheme(next);
   };
   return (
@@ -176,7 +176,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <Link href="/" className="brand">
             <img src="/logo.png" alt="" width={32} height={32} />
             <span>
-              <b>Emberscope</b>
+              <b>Phoetrix</b>
               <small>Phoenix perps analytics</small>
             </span>
           </Link>

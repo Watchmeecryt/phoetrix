@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/Brand';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
@@ -68,7 +69,7 @@ export function Tape({ fills, showSymbol }: { fills: Fill[]; showSymbol: boolean
 }
 
 export function OrderBook({ book }: { book: Book | null }) {
-  if (!book) return <Empty>Loading the order book…</Empty>;
+  if (!book) return <Loader label="Loading the order book…" height={240} />;
   const asks = book.asks.slice(0, 12);
   const bids = book.bids.slice(0, 12);
   const max = Math.max(...asks.map((a) => a[1] * a[0]), ...bids.map((b) => b[1] * b[0]), 1);

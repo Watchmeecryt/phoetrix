@@ -1,5 +1,5 @@
 import 'server-only';
-import { phoenixBg } from './cache';
+import { phoenixBg, registerPersist } from './cache';
 import { normalizeFill, onFill } from './hub';
 import { getMarkets } from './phoenix';
 import type { Fill } from '../types';
@@ -13,9 +13,23 @@ const isLiq = (kind: string) => /liquidat/i.test(kind);
 const DAY = 24 * 3600_000;
 type Lite = { t: number; s: string; b: boolean; n: number };
 const g = globalThis as unknown as {
-  __esLiq?: { list: Fill[]; seen: Set<string>; started: boolean; backfilledAt: string | null; running: boolean; all: Lite[]; allSeen: Set<string>; progress: number; target: number };
+  __ptLiq?: { list: Fill[]; seen: Set<string>; started: boolean; backfilledAt: string | null; running: boolean; all: Lite[]; allSeen: Set<string>; progress: number; target: number };
 };
-const L = (g.__esLiq ??= { list: [], seen: new Set(), started: false, backfilledAt: null, running: false, all: [], allSeen: new Set(), progress: 0, target: 0 });
+const L = (g.__ptLiq ??= { list: [], seen: new Set(), started: false, backfilledAt: null, running: false, all: [], allSeen: new Set(), progress: 0, target: 0 });
+
+let restoredMax = 0;
+registerPersist('liqs', {
+  get: () => ({ list: L.list, all: L.all, backfilledAt: L.backfilledAt }),
+  set: (v) => {
+    const x = v as { list: Fill[]; all: Lite[]; backfilledAt: string | null };
+    if (L.list.length || L.all.length || !x) return;
+    L.list = x.list ?? [];
+    L.seen = new Set(L.list.map(keyOf));
+    L.all = x.all ?? [];
+    restoredMax = L.all.reduce((m, f) => Math.max(m, f.t), 0);
+    L.backfilledAt = x.backfilledAt ?? null;
+  },
+});
 
 const keyOf = (f: Fill) => f.sig + ':' + f.symbol + ':' + f.price + ':' + f.size;
 
@@ -24,7 +38,7 @@ function add(f: Fill) {
   if (!L.allSeen.has(key)) {
     L.allSeen.add(key);
     const t = Date.parse(f.time);
-    if (Number.isFinite(t) && f.notional > 0) L.all.push({ t, s: f.symbol, b: f.side === 'buy', n: f.notional });
+    if (Number.isFinite(t) && t > restoredMax && f.notional > 0) L.all.push({ t, s: f.symbol, b: f.side === 'buy', n: f.notional });
   }
   if (!isLiq(f.kind) || L.seen.has(key)) return;
   L.seen.add(key);

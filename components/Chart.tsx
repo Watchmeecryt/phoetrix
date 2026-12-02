@@ -1,4 +1,5 @@
 'use client';
+import { LoadOrEmpty, Watermark } from './Brand';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Area, Bar, Brush, CartesianGrid, Cell, ComposedChart, Legend as _L, Line, Pie, PieChart, ReferenceLine, ResponsiveContainer,
@@ -50,8 +51,10 @@ export type SeriesSpec = {
 /** One chart for bars, lines and areas (stacked or not, one or two axes) with crosshair tooltip,
  * clickable legend to hide series and an optional brush to zoom into a window. */
 export function TSChart({
-  data, series, height = 280, fmtY, fmtY2, fmtX, brush = false, legend, zero = false, onPick, xKey = 't', yDomain, refY,
+  data, series, height = 280, fmtY, fmtY2, fmtX, brush = false, legend, zero = false, onPick, xKey = 't', yDomain, refY, loading, empty,
 }: {
+  loading?: boolean | string;
+  empty?: string;
   data: Record<string, number>[];
   series: SeriesSpec[];
   height?: number;
@@ -71,7 +74,7 @@ export function TSChart({
   const specs = series.map((s, i) => ({ kind: 'line' as const, axis: 'left' as const, color: PALETTE[i % PALETTE.length], name: s.key, ...s }));
   const showLegend = legend ?? specs.length > 1;
   const hasRight = specs.some((s) => s.axis === 'right');
-  if (!data.length) return <div className="empty" style={{ height }}>No data yet.</div>;
+  if (!data.length) return <LoadOrEmpty loading={loading} empty={empty} height={height} />;
   const tick = { fill: th['--muted'], fontSize: 10 };
   return (
     <div className="viz">
@@ -87,6 +90,7 @@ export function TSChart({
         </div>
       ) : null}
       <div className="chart" style={{ height }}>
+        <Watermark />
         <ResponsiveContainer width="100%" height="100%">
           <ComposedChart data={data} margin={{ top: 8, right: hasRight ? 4 : 10, left: 0, bottom: 0 }} barCategoryGap="12%" stackOffset="sign"
             onClick={onPick ? (e: { activeLabel?: string | number }) => { if (e?.activeLabel != null) onPick(Number(e.activeLabel)); } : undefined}
@@ -142,7 +146,8 @@ export function TSChart({
 
 export type Series = { name: string; color: string; points: { t: number; v: number }[] };
 
-export function Chart({ series, type = 'line', height = 240, fmtY, fmtX, zero = false, brush = false }: {
+export function Chart({ series, type = 'line', height = 240, fmtY, fmtX, zero = false, brush = false, loading, empty }: {
+  loading?: boolean | string; empty?: string;
   series: Series[]; type?: 'line' | 'bar' | 'area'; height?: number; fmtY: (v: number) => string; fmtX: (t: number) => string; zero?: boolean; brush?: boolean;
 }) {
   const rows = useMemo(() => {
@@ -155,19 +160,21 @@ export function Chart({ series, type = 'line', height = 240, fmtY, fmtX, zero = 
     return [...map.values()].sort((a, b) => a.t - b.t);
   }, [series]);
   return (
-    <TSChart data={rows} height={height} fmtY={fmtY} fmtX={fmtX} zero={zero} brush={brush} legend={series.length > 1}
+    <TSChart data={rows} loading={loading} empty={empty} height={height} fmtY={fmtY} fmtX={fmtX} zero={zero} brush={brush} legend={series.length > 1}
       series={series.map((s) => ({ key: s.name, name: s.name, color: s.color, kind: type, signColor: type === 'bar' }))} />
   );
 }
 
 /* ---------------- Donut ---------------- */
 
-export function Donut({ data, height = 240, fmt, center, sub }: { data: { name: string; value: number; color?: string }[]; height?: number; fmt: (v: number) => string; center?: ReactNode; sub?: ReactNode }) {
+export function Donut({ data, height = 240, fmt, center, sub, loading, empty }: { loading?: boolean | string; empty?: string; data: { name: string; value: number; color?: string }[]; height?: number; fmt: (v: number) => string; center?: ReactNode; sub?: ReactNode }) {
   const th = useTheme();
   const total = data.reduce((s, d) => s + d.value, 0) || 1;
+  if (!data.length) return <LoadOrEmpty loading={loading} empty={empty} height={height} />;
   const rows = data.map((d, i) => ({ ...d, color: d.color ?? PALETTE[i % PALETTE.length] }));
   return (
     <div className="donut">
+      <Watermark />
       <div className="donut-c" style={{ height }}>
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
@@ -190,7 +197,8 @@ export function Donut({ data, height = 240, fmt, center, sub }: { data: { name: 
 
 /* ---------------- Category bars (vertical or horizontal) ---------------- */
 
-export function CatBars({ data, height = 260, fmt, horizontal = false, colorBy, series }: {
+export function CatBars({ data, height = 260, fmt, horizontal = false, colorBy, series, loading, empty }: {
+  loading?: boolean | string; empty?: string;
   data: Record<string, string | number>[];
   height?: number;
   fmt: (v: number) => string;
@@ -201,8 +209,10 @@ export function CatBars({ data, height = 260, fmt, horizontal = false, colorBy, 
   const th = useTheme();
   const tick = { fill: th['--muted'], fontSize: 10 };
   const sers = series ?? [{ key: 'value', name: 'Value', color: PALETTE[0] }];
+  if (!data.length) return <LoadOrEmpty loading={loading} empty={empty} height={height} />;
   return (
     <div className="chart" style={{ height }}>
+      <Watermark />
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} layout={horizontal ? 'vertical' : 'horizontal'} margin={{ top: 6, right: 12, left: 0, bottom: 0 }} barCategoryGap="18%" stackOffset="sign">
           <CartesianGrid stroke={th['--border']} horizontal={!horizontal} vertical={horizontal} />
@@ -230,14 +240,17 @@ export function CatBars({ data, height = 260, fmt, horizontal = false, colorBy, 
 
 /* ---------------- Scatter (funding pressure map) ---------------- */
 
-export function Bubbles({ groups, height = 320, fmtX, fmtY, xLabel, yLabel }: {
+export function Bubbles({ groups, height = 320, fmtX, fmtY, xLabel, yLabel, loading, empty }: {
+  loading?: boolean | string; empty?: string;
   groups: { name: string; color: string; points: { x: number; y: number; z: number; label: string }[] }[];
   height?: number; fmtX: (v: number) => string; fmtY: (v: number) => string; xLabel: string; yLabel: string;
 }) {
   const th = useTheme();
   const tick = { fill: th['--muted'], fontSize: 10 };
+  if (!groups.some((g) => g.points.length)) return <LoadOrEmpty loading={loading} empty={empty} height={height} />;
   return (
     <div className="chart" style={{ height }}>
+      <Watermark />
       <ResponsiveContainer width="100%" height="100%">
         <ScatterChart margin={{ top: 10, right: 16, left: 0, bottom: 10 }}>
           <CartesianGrid stroke={th['--border']} />
@@ -261,15 +274,17 @@ export function Bubbles({ groups, height = 320, fmtX, fmtY, xLabel, yLabel }: {
 
 /* ---------------- Liquidation price map: longs vs shorts by price level ---------------- */
 
-export function LiqLevels({ rows, mark, height = 420, fmt, fmtPrice }: { rows: { price: number; long: number; short: number }[]; mark: number; height?: number; fmt: (v: number) => string; fmtPrice: (v: number) => string }) {
+export function LiqLevels({ rows, mark, height = 420, fmt, fmtPrice, loading, empty }: { loading?: boolean | string; empty?: string; rows: { price: number; long: number; short: number }[]; mark: number; height?: number; fmt: (v: number) => string; fmtPrice: (v: number) => string }) {
   const th = useTheme();
   const tick = { fill: th['--muted'], fontSize: 10 };
   const data = rows.map((r) => ({ name: fmtPrice(r.price), price: r.price, long: r.long, short: r.short }));
   let markName: string | undefined;
   let best = Infinity;
   for (const d of data) { const g = Math.abs(d.price - mark); if (g < best) { best = g; markName = d.name; } }
+  if (!rows.length) return <LoadOrEmpty loading={loading} empty={empty} height={height} />;
   return (
     <div className="chart" style={{ height }}>
+      <Watermark />
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} layout="vertical" margin={{ top: 4, right: 16, left: 4, bottom: 0 }} barCategoryGap={1}>
           <CartesianGrid stroke={th['--border']} horizontal={false} />
@@ -299,10 +314,11 @@ export function Depth({ bids, asks, height = 240, fmtPrice }: { bids: [number, n
     for (const [p, s] of [...asks].sort((x, y) => x[0] - y[0])) { c += s; a.push({ p, ask: c }); }
     return [...b.reverse(), ...a];
   }, [bids, asks]);
-  if (!data.length) return <div className="empty" style={{ height }}>Waiting for the book…</div>;
+  if (!data.length) return <LoadOrEmpty label="Loading order book…" empty="The book is empty right now." height={height} />;
   const tick = { fill: th['--muted'], fontSize: 10 };
   return (
     <div className="chart" style={{ height }}>
+      <Watermark />
       <ResponsiveContainer width="100%" height="100%">
         <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
           <CartesianGrid stroke={th['--border']} vertical={false} />

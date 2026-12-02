@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/Brand';
 import Link from 'next/link';
 import { useState } from 'react';
 import { CatBars, Donut, PALETTE, UP, DOWN } from '@/components/Chart';
@@ -46,7 +47,7 @@ export function TradersView() {
           <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>This week: {num(s.inProfit7d, 0)} up · {num(s.inLoss7d, 0)} down</div>
         </Panel>
         <Panel title="Leverage by side" tip="Value of open positions at each leverage level, longs versus shorts, from the largest scanned accounts." pad>
-          {sc.ready ? <CatBars height={260} fmt={(v) => usd(v)} data={sc.lev.map((l) => ({ name: l.bucket, long: l.long, short: l.short }))} series={[{ key: 'long', name: 'Long', color: UP }, { key: 'short', name: 'Short', color: DOWN }]} /> : <Empty>Scanning accounts…</Empty>}
+          {sc.ready ? <CatBars height={260} fmt={(v) => usd(v)} data={sc.lev.map((l) => ({ name: l.bucket, long: l.long, short: l.short }))} series={[{ key: 'long', name: 'Long', color: UP }, { key: 'short', name: 'Short', color: DOWN }]} /> : <Loader label="Scanning the largest accounts…" height={300} />}
         </Panel>
       </div>
       <div className="grid g-2">
@@ -78,7 +79,7 @@ export function TradersView() {
                 </tbody>
               </table>
             </div>
-          ) : <Empty>Scanning accounts…</Empty>}
+          ) : <Loader label="Scanning the largest accounts…" height={300} />}
         </Panel>
       </div>
       <LeaderboardView embedded />

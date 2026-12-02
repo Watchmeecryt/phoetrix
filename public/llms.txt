@@ -1,4 +1,4 @@
-# Emberscope
+# Phoetrix
 
 > Live analytics and risk dashboard for Phoenix perpetual futures on Solana. Read-only; all data comes from Phoenix's public API.
 

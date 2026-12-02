@@ -14,6 +14,7 @@ export type Trader = {
   pnlParts: { t: number; realized: number; unrealized: number }[];
   wallet: { headline: number; realized: number; unrealized: number; started: number | null; pct: number | null } | null;
   pnlError: string | null;
+  missing?: string[];
   equity: number;
   upnl: number;
   exposure: number;

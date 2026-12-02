@@ -5,7 +5,7 @@ export async function GET(req: Request) {
   const symbols = (new URL(req.url).searchParams.get('symbols') || '').split(',').filter(Boolean).slice(0, 8);
   try {
     const out: Record<string, { t: number; rate: number }[]> = {};
-    for (const s of symbols) out[s] = await getFundingHistory(s).catch(() => []);
+    await Promise.all(symbols.map(async (s) => { out[s] = await getFundingHistory(s).catch(() => []); }));
     return json(out, 300);
   } catch (e) { return fail(e); }
 }

@@ -38,8 +38,8 @@ type Hub = {
   fillHooks: Set<(f: Fill) => void>;
 };
 
-const g = globalThis as unknown as { __esHub?: Hub };
-const hub: Hub = (g.__esHub ??= {
+const g = globalThis as unknown as { __ptHub?: Hub };
+const hub: Hub = (g.__ptHub ??= {
   ws: null,
   started: false,
   connected: false,

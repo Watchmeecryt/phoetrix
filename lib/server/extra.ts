@@ -7,7 +7,7 @@ const DAY = 86400_000;
 
 /** Fetch a public non-Phoenix JSON API (DefiLlama, CoinGecko, alternative.me). */
 async function ext<T>(url: string, timeoutMs = 20000): Promise<T> {
-  const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'emberscope/0.2' }, cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
+  const r = await fetch(url, { headers: { accept: 'application/json', 'user-agent': 'phoetrix/0.2' }, cache: 'no-store', signal: AbortSignal.timeout(timeoutMs) });
   if (!r.ok) throw new Error(`${new URL(url).host} ${r.status}`);
   return (await r.json()) as T;
 }

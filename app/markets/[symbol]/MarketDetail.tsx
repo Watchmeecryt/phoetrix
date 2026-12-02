@@ -1,6 +1,7 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
+import { Loader } from '@/components/Brand';
 import { Depth, Gauge, LiqLevels, PALETTE, TSChart, UP, DOWN } from '@/components/Chart';
 import { Empty, Kpi, Panel, Seg, Sym, inRange, type Range } from '@/components/ui';
 import { useApi } from '@/components/useApi';
@@ -26,9 +27,10 @@ export function MarketDetail({ symbol }: { symbol: string }) {
   const { data: markets } = useApi<MarketRow[]>('/api/markets', { every: 5000 });
   const [tf, setTf] = useState<'15m' | '1h' | '1d'>('1h');
   const [metric, setMetric] = useState<'price' | 'trades'>('price');
-  const { data: candles } = useApi<Candle[]>(`/api/candles/${symbol}?tf=${tf}`, { every: 60000 });
+  const { data: candles, error: cErr } = useApi<Candle[]>(`/api/candles/${symbol}?tf=${tf}`, { every: 60000 });
+  const cLoad = !candles && !cErr ? `Loading ${tf} candles…` : false;
   const { data: c1h } = useApi<Candle[]>(`/api/candles/${symbol}?tf=1h`, { every: 120000 });
-  const { data: funding } = useApi<{ t: number; rate: number }[]>(`/api/funding/${symbol}`, { every: 300000 });
+  const { data: funding, error: fErr } = useApi<{ t: number; rate: number }[]>(`/api/funding/${symbol}`, { every: 300000 });
   const { data: liqmap } = useApi<LiqMap>(`/api/liqmap/${symbol}`, { every: 60000 });
   const [fRange, setFRange] = useState<Range>('ALL');
   const m = useMemo(() => markets?.find((x) => x.symbol === symbol), [markets, symbol]);
@@ -81,7 +83,7 @@ export function MarketDetail({ symbol }: { symbol: string }) {
       <Panel title={metric === 'price' ? 'Price and volume' : 'Trades and volume'} expandable
         tip="Last trade (area) and mark price (dashed) per candle, with traded value as bars on the right axis. Drag the bar below to zoom."
         right={<><Seg label="Metric" value={metric} onChange={setMetric} options={[{ v: 'price', l: 'Price' }, { v: 'trades', l: 'Trades' }]} /><Seg label="Timeframe" value={tf} onChange={setTf} options={[{ v: '15m', l: '15m' }, { v: '1h', l: '1h' }, { v: '1d', l: '1d' }]} /></>} pad>
-        <TSChart key={tf + metric} data={rows} height={380} fmtX={fmtX} fmtY={metric === 'price' ? (v) => price(v) : (v) => num(v, 0)} fmtY2={(v) => usd(v)} brush
+        <TSChart key={tf + metric} data={rows} loading={cLoad} empty={cErr ? 'Phoenix did not return candles. Retrying shortly.' : 'No trades in this window yet.'} height={380} fmtX={fmtX} fmtY={metric === 'price' ? (v) => price(v) : (v) => num(v, 0)} fmtY2={(v) => usd(v)} brush
           series={metric === 'price'
             ? [{ key: 'close', name: 'Last trade', kind: 'area', color: PALETTE[0] }, { key: 'mark', name: 'Mark', kind: 'line', dashed: true, color: PALETTE[1] }, { key: 'volume', name: 'Volume', kind: 'bar', axis: 'right', color: PALETTE[8] }]
             : [{ key: 'trades', name: 'Trades', kind: 'bar', color: PALETTE[0] }, { key: 'volume', name: 'Volume', kind: 'line', axis: 'right', color: PALETTE[1] }]}
@@ -91,14 +93,14 @@ export function MarketDetail({ symbol }: { symbol: string }) {
       <div className="grid g-2 wide-3">
         <Panel title="Funding history" expandable tip="Phoenix's hourly funding rate per period (bars) and the running total paid by longs (line). Positive = longs pay." pad
           right={<Seg label="Range" value={fRange} onChange={setFRange} options={[{ v: '1D', l: '24H' }, { v: '7D', l: '7D' }, { v: 'ALL', l: 'All' }]} />}>
-          <TSChart key={fRange} data={fRows} height={280} fmtX={day} fmtY={(v) => `${v.toFixed(4)}%`} fmtY2={(v) => `${v.toFixed(2)}%`} zero brush
+          <TSChart key={fRange} data={fRows} loading={!funding && !fErr ? 'Loading funding history…' : false} empty="No funding periods in this range." height={280} fmtX={day} fmtY={(v) => `${v.toFixed(4)}%`} fmtY2={(v) => `${v.toFixed(2)}%`} zero brush
             series={[{ key: 'rate', name: 'Rate / hour', kind: 'bar', color: UP, signColor: true }, { key: 'cum', name: 'Cumulative', kind: 'line', axis: 'right', color: PALETTE[0] }]} />
         </Panel>
         <Panel title="Trade vs mark premium" expandable tip="How far each candle's last trade closed above (+) or below (−) the mark price, in basis points." pad>
-          <TSChart key={tf} data={rows} height={280} fmtX={fmtX} fmtY={(v) => `${v.toFixed(1)} bps`} zero brush series={[{ key: 'premium', name: 'Premium', kind: 'bar', color: PALETTE[0], signColor: true }]} />
+          <TSChart key={tf} data={rows} loading={cLoad ? `Loading ${tf} premium…` : false} empty="No trades to compare with mark in this window." height={280} fmtX={fmtX} fmtY={(v) => `${v.toFixed(1)} bps`} zero brush series={[{ key: 'premium', name: 'Premium', kind: 'bar', color: PALETTE[0], signColor: true }]} />
         </Panel>
         <Panel title="Market depth" note={status} expandable tip="Cumulative resting bids (green) and asks (red) away from the mid price." pad>
-          {book ? <Depth bids={book.bids} asks={book.asks} height={280} fmtPrice={price} /> : <Empty>Loading the book…</Empty>}
+          {book ? <Depth bids={book.bids} asks={book.asks} height={280} fmtPrice={price} /> : <Loader label="Loading order book…" height={280} />}
         </Panel>
       </div>
 
@@ -106,7 +108,7 @@ export function MarketDetail({ symbol }: { symbol: string }) {
         <Panel title="Liquidation map" expandable tip="Estimated liquidation prices of open positions from the largest scanned accounts, grouped into price bands. Longs liquidate below the mark (green), shorts above (red)." pad>
           {liqmap?.ready && liqmap.rows.length ? (
             <LiqLevels rows={liqmap.rows} mark={liqmap.mark} height={420} fmt={(v) => usd(v)} fmtPrice={price} />
-          ) : <Empty>{liqmap && !liqmap.ready ? 'Scanning the largest accounts…' : 'No tracked positions with liquidation prices in this market.'}</Empty>}
+          ) : !liqmap || !liqmap.ready ? <Loader label="Mapping liquidation levels…" height={420} /> : <Empty>No tracked positions with liquidation prices in this market.</Empty>}
         </Panel>
         <Panel title="Book balance" tip="Share of resting order value on the bid side versus the ask side, and liquidity within bands around the mid." pad>
           <Gauge value={imb} label="bid share of book" color={imb >= 50 ? UP : DOWN} />

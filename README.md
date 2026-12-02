@@ -1,10 +1,10 @@
-# Emberscope
+# Phoetrix
 
 A live analytics and risk dashboard for **Phoenix perpetuals on Solana**: market pulse, a screener, a live tape and order book, funding, a leaderboard, trader profiles, head-to-head comparisons, and a risk view that shows where open positions would be liquidated.
 
 Built for the Solana Foundation **Perps and Prediction Markets** hackathon (Infrastructure track: data, analytics and risk dashboards).
 
-![Emberscope](public/og.png)
+![Phoetrix](public/og.png)
 
 ## Contents
 
@@ -90,14 +90,19 @@ Everything comes from **Phoenix's public API** (`perp-api.phoenix.trade`), read 
 
 ## Liquidations
 
-Phoenix's API has per-trader liquidation history but no exchange-wide liquidation feed. Emberscope builds one from **Phoenix's own public trade feed**: every fill whose instruction is a liquidation (`LiquidateViaMarketOrder`) is a forced close. On start it backfills the last 24 hours of fills per market, then adds new liquidations live from the WebSocket. A liquidation sell closes a long, a liquidation buy closes a short. This needs no custom on-chain decoding, so it is exactly as reliable as Phoenix's trade feed.
+Phoenix's API has per-trader liquidation history but no exchange-wide liquidation feed. Phoetrix builds one from **Phoenix's own public trade feed**: every fill whose instruction is a liquidation (`LiquidateViaMarketOrder`) is a forced close. On start it backfills the last 24 hours of fills per market, then adds new liquidations live from the WebSocket. A liquidation sell closes a long, a liquidation buy closes a short. This needs no custom on-chain decoding, so it is exactly as reliable as Phoenix's trade feed.
 
 ## How it works
 
 - **Next.js 15 (App Router) + React 19.** Pages are thin; data comes from the app's own `/api/*` routes.
 - **One server-side WebSocket** to Phoenix fans out to every browser via Server-Sent Events (`/api/stream`).
-- **In-memory cache** with request de-duplication, stale-on-error and back-off on rate limits.
-- **Background jobs** started at boot (`instrumentation.ts`): volume history, leaderboard, risk scan and liquidation backfill, staggered to stay well inside Phoenix's rate limits.
+- **Request lane** (`lib/server/cache.ts`): every Phoenix call goes through one scheduler. User-facing requests jump ahead of background work, run in parallel under a token bucket (about 20/s, 16 in flight), share one network call when identical, and retry on 429 with separate back-off per lane, so background jobs never stall a page.
+- **Stale-while-revalidate cache**: a page always gets the last good value instantly while one refresh runs in the background.
+- **Disk snapshot**: the cache, volume history, risk scan and liquidation tape are written to `CACHE_DIR` (a Railway volume at `/data`) every 90 seconds and on shutdown, and loaded at boot, so a redeploy serves the last snapshot immediately.
+- **Prewarm** (`lib/server/warm.ts`): at boot and on a schedule it refreshes 15m/1h/1d candles (price, volume, trade-vs-mark premium) and funding history for every market, page aggregates, the leaderboard and the top wallets, so Versus and trader pages for leaders open from cache.
+- **Background jobs** started at boot (`instrumentation.ts`): volume history, leaderboard, risk scan and liquidation backfill.
+- **Brand**: the Phoetrix mark (a phoenix flame with a rising bar chart) is the favicon, the animated chart loader and a theme-aware watermark centred behind every chart.
+- **Avatars**: each wallet gets a deterministic robot avatar from DiceBear's `bottts` style, generated on the server at `/api/avatar/<address>` (no hotlinking).
 - **Recharts** for charts; CSS-only motion that respects reduced-motion settings.
 
 ## Run it locally
@@ -121,6 +126,7 @@ Copy `.env.example` to `.env` if you want to change the defaults. All are option
 | `PHOENIX_WS_URL` | `wss://perp-api.phoenix.trade/v1/ws` | Phoenix WebSocket |
 | `SOLANA_RPC_URL` | public mainnet RPC | `.sol` name lookups |
 | `SITE_URL` | — | Absolute URL for social preview images |
+| `CACHE_DIR` | `./data-cache` | Where the cache snapshot is persisted (use a volume) |
 
 ## Deploy
 
@@ -139,7 +145,10 @@ public/              icons, social image, llms.txt
 
 ## Limits and honesty notes
 
+- Phoenix's public trade feed carries no wallet, so the liquidation tape cannot show who was liquidated (and so has no avatars); positions-at-risk tables do.
+- Fees paid and funding net on Versus cover the last 200 fills and 200 funding payments Phoenix returns per wallet; win rate covers the last 100 closed positions.
+
 - Risk figures cover the scanned accounts, not every account on Phoenix. Coverage is shown next to every market.
 - All-time volume starts at Phoenix's public launch and is summed from daily candles.
 - Funding rates are shown exactly as Phoenix reports them.
-- The wallet connection is read-only: Emberscope never asks you to sign anything.
+- The wallet connection is read-only: Phoetrix never asks you to sign anything.

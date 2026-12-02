@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/Brand';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { CatBars, Donut, PALETTE, Spark, TSChart, UP, DOWN } from '@/components/Chart';
@@ -139,7 +140,7 @@ export function OverviewView() {
                 <div><div className="l">Short positions</div><div className="v down">{num(data.scan.shortPositions ?? 0, 0)}</div></div>
               </div>
             </>
-          ) : <div className="empty">Scanning the largest accounts…</div>}
+          ) : <Loader label="Mapping liquidation levels…" height={300} />}
         </Panel>
       </div>
 

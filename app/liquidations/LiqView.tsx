@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/Brand';
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { CatBars, Donut, LiqLevels, PALETTE, TSChart, UP, DOWN } from '@/components/Chart';
@@ -60,7 +61,7 @@ export function LiqView() {
         <Panel title={`Liquidation map${sym ? ` · ${sym}` : ''}`} expandable pad
           tip="Estimated liquidation prices of tracked open positions, in price bands around the mark. Longs sit below (green), shorts above (red)."
           toolbar={<div className="chips">{data.markets.map((m) => <button key={m.symbol} type="button" className={m.symbol === sym ? 'on' : ''} onClick={() => setSym(m.symbol)}>{m.logo ? <img src={m.logo} alt="" /> : null}{m.symbol}</button>)}</div>}>
-          {map?.ready && map.rows.length ? <LiqLevels rows={map.rows} mark={map.mark} height={460} fmt={(v) => usd(v)} fmtPrice={price} /> : <Empty>{data.scanReady ? 'No tracked liquidation prices in this market.' : 'Scanning the largest accounts…'}</Empty>}
+          {map?.ready && map.rows.length ? <LiqLevels rows={map.rows} mark={map.mark} height={460} fmt={(v) => usd(v)} fmtPrice={price} /> : (data.scanReady && map?.ready ? <Empty>No tracked liquidation prices in this market.</Empty> : <Loader label="Mapping liquidation levels…" height={460} />)}
         </Panel>
         <Panel title="Longs vs shorts by market" tip="Liquidated value per market, split into longs and shorts." pad expandable>
           {l.byMarket.length ? <CatBars horizontal height={460} fmt={(v) => usd(v)} data={l.byMarket.slice(0, 15).map((m) => ({ name: m.symbol, longs: m.longs, shorts: m.shorts }))} series={[{ key: 'longs', name: 'Longs', color: UP, stack: 's' }, { key: 'shorts', name: 'Shorts', color: DOWN, stack: 's' }]} /> : <Empty>No liquidations in the window.</Empty>}

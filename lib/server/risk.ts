@@ -1,5 +1,5 @@
 import 'server-only';
-import { phoenixBg } from './cache';
+import { phoenixBg, registerPersist } from './cache';
 import { getCatalog, getMarkets, loadLeadersPublic } from './phoenix';
 import { getLiquidations } from './liqs';
 
@@ -94,8 +94,9 @@ export function distancePct(side: 'long' | 'short', mark: number, liq: number | 
 
 export type AcctSummary = { user: string; equity: number; exposure: number; upnl: number; positions: number; long: number; short: number; lev: number; top: string | null; topSide: 'long' | 'short' | null };
 type Snapshot = { at: string; accounts: number; positions: RiskPosition[]; accts: AcctSummary[] };
-const g = globalThis as unknown as { __esRisk?: { snap: Snapshot | null; running: boolean; timer?: NodeJS.Timeout; progress: number; target: number } };
-const R = (g.__esRisk ??= { snap: null, running: false, progress: 0, target: 0 });
+const g = globalThis as unknown as { __ptRisk?: { snap: Snapshot | null; running: boolean; timer?: NodeJS.Timeout; progress: number; target: number } };
+const R = (g.__ptRisk ??= { snap: null, running: false, progress: 0, target: 0 });
+registerPersist('risk', { get: () => R.snap, set: (v) => { if (!R.snap && v) R.snap = v as Snapshot; } });
 
 async function scan() {
   if (R.running) return;
@@ -131,7 +132,6 @@ async function scan() {
           /* account may have closed; skip */
         }
         R.progress++;
-        await new Promise((r) => setTimeout(r, 400));
       }
     };
     await Promise.all([worker(), worker()]);

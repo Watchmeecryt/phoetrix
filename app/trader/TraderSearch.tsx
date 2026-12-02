@@ -1,4 +1,5 @@
 'use client';
+import { Loader } from '@/components/Brand';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
@@ -59,7 +60,7 @@ export function TraderSearch() {
               </tbody>
             </table>
           </div>
-        ) : <Empty>The leaderboard is loading.</Empty>}
+        ) : <Loader label="Loading the leaderboard…" height={200} />}
       </Panel>
     </>
   );

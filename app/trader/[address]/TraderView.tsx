@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { CountUp } from '@/components/CountUp';
 import { useState } from 'react';
 import { PnlPanel, RiskCard, TraderTabs, type Res, type Trader } from '@/components/TraderParts';
-import { Empty, Kpi, Panel, Skeleton } from '@/components/ui';
+import { Empty, Kpi, Panel, Skeleton, Avatar } from '@/components/ui';
 import { useApi } from '@/components/useApi';
 import { useWallet } from '@/components/Wallet';
 import { explorerAddr, pct, short, signedUsd, usd } from '@/lib/fmt';
@@ -15,7 +15,7 @@ export function TraderView({ address }: { address: string }) {
   const head = (
     <div className="hero" style={{ justifyContent: 'space-between' }}>
       <div>
-        <h2 className="mono" title={address}>{short(address, 6, 6)}</h2>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}><Avatar address={address} size={36} /><h2 className="mono" title={address}>{short(address, 6, 6)}</h2></div>
         <p>
           {data?.found && data.leader ? <>Rank <b className="accent">#{data.leader.rank.toLocaleString()}</b> on the daily leaderboard · </> : null}
           <a className="accent" href={explorerAddr(address)} target="_blank" rel="noreferrer">View wallet on Solscan ↗</a>

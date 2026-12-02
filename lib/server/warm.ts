@@ -1,0 +1,55 @@
+// Keeps every page's data hot: prewarms at boot and refreshes on a schedule, all at
+// background priority so user requests always go first.
+import { runBg } from './cache';
+import { getCandles, getCatalog, getFundingHistory, getMarkets, getPulse, getTrader, loadLeadersPublic, getLeaderboard } from './phoenix';
+import { getAnalytics, getExchangeStats, getGlobal, getLlama, getMarketVolumes, getTraderStats } from './extra';
+
+const CANDLE_LIMIT = { '1h': 168, '15m': 192, '1d': 120 } as const;
+const g = globalThis as unknown as { __ptWarm?: boolean };
+
+function every(ms: number, delay: number, fn: () => Promise<unknown>) {
+  let busy = false;
+  const run = async () => {
+    if (busy) return;
+    busy = true;
+    try { await runBg(fn); } catch { /* next tick retries */ } finally { busy = false; }
+  };
+  setTimeout(() => { void run(); setInterval(() => void run(), ms).unref?.(); }, delay).unref?.();
+}
+
+async function bySymbolVolume() {
+  const ms = await getMarkets();
+  return [...ms].sort((a, b) => b.volume24h - a.volume24h).map((m) => m.symbol);
+}
+
+async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<unknown>) {
+  let i = 0;
+  await Promise.all(Array.from({ length: n }, async () => { while (i < items.length) await fn(items[i++]).catch(() => {}); }));
+}
+
+export function startWarm() {
+  if (g.__ptWarm) return;
+  g.__ptWarm = true;
+  // Page-level aggregates.
+  every(60_000, 1_000, () => Promise.allSettled([getCatalog(), getMarkets(), getPulse(), getExchangeStats(), getAnalytics(), getMarketVolumes()]));
+  every(5 * 60_000, 4_000, () => Promise.allSettled([getLlama(), getGlobal(), getTraderStats()]));
+  // Candles for every market: hourly + 15m (price, volume, trade-vs-mark premium) often, daily less.
+  every(3 * 60_000, 6_000, async () => {
+    const syms = await bySymbolVolume();
+    await pool(syms.flatMap((s) => [[s, '1h'], [s, '15m']] as const), 4, ([s, tf]) => getCandles(s, tf, CANDLE_LIMIT[tf]));
+  });
+  every(15 * 60_000, 30_000, async () => {
+    const syms = await bySymbolVolume();
+    await pool(syms, 3, (s) => getCandles(s, '1d', CANDLE_LIMIT['1d']));
+    await pool(syms, 3, (s) => getFundingHistory(s));
+  });
+  // Leaderboard and its common sorts, then the top wallets for Versus / profiles.
+  every(5 * 60_000, 10_000, async () => {
+    await loadLeadersPublic();
+    for (const sort of ['pnl', 'roi', 'vol'] as const) await getLeaderboard({ window: '7d', sort, page: 1, size: 25 });
+    const { rows: a } = await getLeaderboard({ window: '7d', sort: 'pnl', page: 1, size: 16 });
+    const { rows: b } = await getLeaderboard({ window: 'all', sort: 'pnl', page: 1, size: 8 });
+    const users = [...new Set([...a, ...b].map((r) => r.user))];
+    await pool(users, 3, (u) => getTrader(u, '1d'));
+  });
+}

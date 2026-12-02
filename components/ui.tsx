@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { IExpand } from './icons';
+import { Loader } from './Brand';
 import { short, explorerAddr } from '@/lib/fmt';
 
 export function Panel({ title, note, right, children, pad = false, id, tip, expandable = false, className = '', toolbar }: { title: string; note?: ReactNode; right?: ReactNode; children: ReactNode; pad?: boolean; id?: string; tip?: string; expandable?: boolean; className?: string; toolbar?: ReactNode }) {
@@ -131,8 +132,12 @@ export function Sym({ symbol, logo, name, href }: { symbol: string; logo?: strin
   return href ? <Link href={href}>{inner}</Link> : inner;
 }
 
-export function Addr({ address, profile = true, external = false }: { address: string; profile?: boolean; external?: boolean }) {
-  const text = <span className="mono" title={address}>{short(address)}</span>;
+export function Avatar({ address, size = 20 }: { address: string; size?: number }) {
+  return <img className="avatar" src={`/api/avatar/${address}`} alt="" width={size} height={size} loading="lazy" decoding="async" />;
+}
+
+export function Addr({ address, profile = true, external = false, avatar = true }: { address: string; profile?: boolean; external?: boolean; avatar?: boolean }) {
+  const text = <span className="addr">{avatar ? <Avatar address={address} size={18} /> : null}<span className="mono" title={address}>{short(address)}</span></span>;
   if (external) return <a href={explorerAddr(address)} target="_blank" rel="noreferrer">{text}</a>;
   return profile ? <Link href={`/trader/${address}`} className="accent">{text}</Link> : text;
 }
@@ -141,14 +146,8 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
 
-export function Skeleton({ rows = 6 }: { rows?: number }) {
-  return (
-    <div className="panel-b" style={{ display: 'grid', gap: 12 }}>
-      {Array.from({ length: rows }).map((_, i) => (
-        <div className="skeleton" key={i} style={{ width: `${70 + ((i * 13) % 30)}%` }} />
-      ))}
-    </div>
-  );
+export function Skeleton({ rows = 6, label = 'Loading…' }: { rows?: number; label?: string }) {
+  return <Loader label={label} height={Math.max(140, rows * 26 + 40)} />;
 }
 
 export function SortTh<K extends string>({ k, label, sort, dir, onSort, right = true, className = '' }: { k: K; label: string; sort: K; dir: 1 | -1; onSort: (k: K) => void; right?: boolean; className?: string }) {

@@ -1,5 +1,5 @@
 import 'server-only';
-import { cached, phoenixBg, phoenixGet } from './cache';
+import { cached, peek, phoenixBg, phoenixGet, registerPersist, runBg } from './cache';
 import { ensureHub, hubStats, normalizeFill, seedTape, hubTape, hubBook, type RawStats } from './hub';
 import type { Book, Fill, LeaderEntry, MarketRow, VolumeSeries, Window } from '../types';
 import { distancePct, positionsFromState, type StateResp } from './risk';
@@ -124,8 +124,8 @@ export async function getStatus() {
 
 const TRACK_START = Date.UTC(2025, 10, 19); // 19 Nov 2025, Phoenix perps launch window
 type VolState = VolumeSeries & { running: boolean; perSymbolDaily: Map<string, Map<number, number>>; perSymbolHourly: Map<string, Map<number, number>>; closes: Map<string, number[]> };
-const gv = globalThis as unknown as { __esVol?: VolState };
-const vol: VolState = (gv.__esVol ??= {
+const gv = globalThis as unknown as { __ptVol?: VolState };
+const vol: VolState = (gv.__ptVol ??= {
   ready: false,
   running: false,
   updatedAt: null,
@@ -141,6 +141,21 @@ const vol: VolState = (gv.__esVol ??= {
   closes: new Map(),
 });
 vol.closes ??= new Map();
+registerPersist('vol', {
+  get: () => ({ d: [...vol.perSymbolDaily].map(([k, m]) => [k, [...m]]), h: [...vol.perSymbolHourly].map(([k, m]) => [k, [...m]]), c: [...vol.closes], updatedAt: vol.updatedAt, n: vol.marketCount }),
+  set: (v) => {
+    const x = v as { d: [string, [number, number][]][]; h: [string, [number, number][]][]; c: [string, number[]][]; updatedAt: string | null; n: number };
+    if (vol.ready || !x?.d?.length) return;
+    vol.perSymbolDaily = new Map(x.d.map(([k, a]) => [k, new Map(a)]));
+    vol.perSymbolHourly = new Map(x.h.map(([k, a]) => [k, new Map(a)]));
+    vol.closes = new Map(x.c);
+    vol.marketCount = x.n;
+    vol.marketsLoaded = x.d.length;
+    vol.updatedAt = x.updatedAt;
+    rebuildVolume();
+    vol.ready = true;
+  },
+});
 
 function rebuildVolume() {
   const byDay = new Map<number, number>();
@@ -200,11 +215,11 @@ async function runVolumeJob() {
   }
 }
 
-const gj = globalThis as unknown as { __esVolTimer?: NodeJS.Timeout };
+const gj = globalThis as unknown as { __ptVolTimer?: NodeJS.Timeout };
 export function startVolumeJob() {
-  if (gj.__esVolTimer) return;
+  if (gj.__ptVolTimer) return;
   void runVolumeJob();
-  gj.__esVolTimer = setInterval(() => void runVolumeJob(), 60 * 60_000);
+  gj.__ptVolTimer = setInterval(() => void runVolumeJob(), 60 * 60_000);
 }
 
 export function getVolume(): VolumeSeries {
@@ -349,6 +364,8 @@ export async function getLeaderboard(opts: { window: Window; sort: 'pnl' | 'roi'
 
 export async function getLeaderEntry(user: string) {
   try {
+    // Never make a wallet page wait on the 14 MB leaderboard: use it only once it is in memory.
+    if (!peek('leaders')) { warmLeaders(); return null; }
     const { entries } = await loadLeaders();
     return entries.find((e) => e.user === user) ?? null;
   } catch {
@@ -357,7 +374,7 @@ export async function getLeaderEntry(user: string) {
 }
 
 export function warmLeaders() {
-  void loadLeaders().catch(() => {});
+  void runBg(() => loadLeaders()).catch(() => {});
 }
 
 /* ---------------- Traders ---------------- */
@@ -365,26 +382,20 @@ export function warmLeaders() {
 const PNL_LIMIT: Record<string, number> = { '5m': 288, '15m': 288, '1h': 168, '4h': 180, '1d': 365 };
 export async function getTrader(address: string, resolution = '1d') {
   const res = PNL_LIMIT[resolution] ? resolution : '1d';
-  return cached(`trader:${address}:${res}`, 15_000, async () => {
-    const safe = <T,>(p: Promise<T>) => p.catch(() => null);
+  return cached(`trader:${address}:${res}`, 2 * 60_000, async () => {
+    const missing: string[] = [];
+    const safe = <T,>(name: string, p: Promise<T>) => p.catch(() => { missing.push(name); return null; });
     const [state, pnl, trades, funding, liqs, totals, closed, catalog, markets, leader] = await Promise.all([
       phoenixGet<StateResp>(`/v1/trader/state/${address}`).catch((e) => {
         if ((e as { status?: number }).status === 404) return null;
         throw e;
       }),
-      (async () => {
-        const url = `/v1/users/${address}/pnl?resolution=${res}&limit=${PNL_LIMIT[res]}`;
-        type P = { timestamp: number; cumulativePnl: number; unrealizedPnl: number }[];
-        for (let i = 0; i < 3; i++) {
-          try { return await phoenixGet<P>(url); } catch { await new Promise((r) => setTimeout(r, 700 * (i + 1))); }
-        }
-        return null;
-      })(),
-      safe(phoenixGet<{ data: Record<string, string | number | null>[] }>(`/v1/users/${address}/trades_v2?traderPdaIndex=0&limit=60`)),
-      safe(phoenixGet<{ events: Record<string, string>[] }>(`/v1/trader/${address}/funding-history?limit=60`)),
-      safe(phoenixGet<{ data: Record<string, unknown>[] }>(`/v1/users/${address}/liquidation-history?limit=50`)),
-      safe(phoenixGet<{ totalDeposited: number; totalWithdrawn: number }>(`/v1/users/${address}/collateral-totals`)),
-      safe(phoenixGet<{ data: Record<string, string | null>[] }>(`/v1/users/${address}/positions?traderPdaIndex=0`)),
+      safe('pnl', phoenixGet<{ timestamp: number; cumulativePnl: number; unrealizedPnl: number }[]>(`/v1/users/${address}/pnl?resolution=${res}&limit=${PNL_LIMIT[res]}`)),
+      safe('trades', phoenixGet<{ data: Record<string, string | number | null>[] }>(`/v1/users/${address}/trades_v2?traderPdaIndex=0&limit=200`)),
+      safe('funding', phoenixGet<{ events: Record<string, string>[] }>(`/v1/trader/${address}/funding-history?limit=200`)),
+      safe('liquidations', phoenixGet<{ data: Record<string, unknown>[] }>(`/v1/users/${address}/liquidation-history?limit=50`)),
+      safe('totals', phoenixGet<{ totalDeposited: number; totalWithdrawn: number }>(`/v1/users/${address}/collateral-totals`)),
+      safe('history', phoenixGet<{ data: Record<string, string | null>[] }>(`/v1/users/${address}/positions?traderPdaIndex=0&status=closed&limit=100`)),
       getCatalog(),
       getMarkets(),
       getLeaderEntry(address),
@@ -440,6 +451,7 @@ export async function getTrader(address: string, resolution = '1d') {
       pnlParts,
       wallet: lastPnl ? { headline: headline!, realized: lastPnl.realized, unrealized: lastPnl.unrealized, started, pct: started && started > 0 ? (headline! / started) * 100 : null } : null,
       pnlError: pnl == null ? 'Phoenix did not return profit history for this wallet.' : null,
+      missing,
       upnl,
       exposure: positions.reduce((s, p) => s + p.notional, 0),
       risk,
@@ -475,7 +487,7 @@ export async function getTrader(address: string, resolution = '1d') {
       })),
       history: (closed?.data ?? [])
         .filter((p) => p.status !== 'open')
-        .slice(0, 60)
+        .slice(0, 100)
         .map((p) => ({
           symbol: String(p.marketSymbol),
           side: String(p.side),
