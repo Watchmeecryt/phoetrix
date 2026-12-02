@@ -84,7 +84,7 @@ Phoenix versus other on-chain perp venues (Hyperliquid, Lighter, Extended, Varia
 - **Funding spread**: the venue to go long on (lowest funding), the venue to go short on (highest) and the yearly gap.
 - **Where Phoenix funding differs most**: a paginated table of assets where Phoenix's yearly funding is furthest from another venue's.
 - **Venue cards** with logo, official X account, volume, open interest and market count.
-- **More detail** (collapsed): order-book depth, spread, slippage, published base-tier maker/taker fees and every figure.
+- **Order book depth, fees and all figures** (open section): order-book depth, spread, slippage, published base-tier maker/taker fees and every figure.
 
 Open interest is converted to US dollars; funding is annualised from each venue's own interval (1h or 8h). Variational's open interest is its traders' long plus short positions. Aster's open interest is fetched per market, so its venue total is left blank. Order books and fees are shown only where a venue provides them. All venue calls go through the server API with a 60-second cache.
 

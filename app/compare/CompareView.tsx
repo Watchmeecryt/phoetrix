@@ -139,7 +139,7 @@ export function CompareView({ initial }: { initial: ComparePayload | null }) {
       <div className="hero">
         <div>
           <h2>Compare exchanges</h2>
-          <p>Phoenix against other on-chain perp venues and the big centralized exchanges, on the markets they share. Volume, open interest and funding first; order books and fees are under “More detail”.</p>
+          <p>Phoenix against other on-chain perp venues and the big centralized exchanges, on the markets they share. Volume, open interest and funding first, then order books, fees and every figure.</p>
         </div>
         <MarketSelect markets={markets} value={symbol} onChange={(s) => { setSymbol(s); setFPage(1); }} label="Compare market" />
       </div>
@@ -273,8 +273,8 @@ export function CompareView({ initial }: { initial: ComparePayload | null }) {
         );
       })}
 
-      <details className="more-detail">
-        <summary>More detail <span className="muted">· order book depth, fees and every figure</span></summary>
+      <section>
+        <h3 className="venue-group">Order book depth, fees and all figures</h3>
       <div className="grid g-2">
         <Panel title="Liquidity" tip={`Spread and depth from each venue’s public order book. Depth is the notional sitting within a given distance of mid. ${BPS}`} pad expandable>
           {!rows.some((r) => r.book) ? <div className="empty">No book data for this market yet.</div> : (
@@ -382,7 +382,7 @@ export function CompareView({ initial }: { initial: ComparePayload | null }) {
         </div>
         <p className="src-note">Public venue APIs only. Fees and books are shown only where a venue provides them. Books are live snapshots; a figure is shown only when the venue returned it.</p>
       </Panel>
-      </details>
+      </section>
     </>
   );
 }
