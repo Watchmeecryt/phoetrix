@@ -78,6 +78,8 @@ Two wallets head to head, each with its robot avatar. Enter-to-compare with vali
 
 Phoenix versus other on-chain perp venues (Hyperliquid, Lighter, Extended, Variational, RISEx, Pacifica, Backpack, Aster, Paradex) and centralized exchanges (Binance, Bybit, OKX) on shared markets, from each venue's public API (no keys). Pick a market to see:
 
+![Compare exchanges: Anthropic (ANT) across 13 venues, with Phoenix ranked on open interest, volume and funding](docs/compare-ant.png)
+
 - **Phoenix rank strip** (orange): Phoenix's rank for open interest, 24h volume and funding on that market.
 - **Share bars**: each venue's share of open interest and volume with its rank, and Variational's long/short split.
 - **Funding leaderboard**: yearly funding per venue, highest first, with a longs-pay / shorts-pay tag, 8 rows per page; venues without the market show "Not listed".
