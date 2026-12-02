@@ -160,11 +160,16 @@ function feedRows(markets: Awaited<ReturnType<typeof getMarkets>>) {
 
 export type RiskData = Awaited<ReturnType<typeof getRisk>>;
 
-/** Estimated liquidation price for a tracked position: prefer a usable Phoenix price, otherwise entry, leverage and maintenance. */
+/** Prefer the entry/leverage/maintenance estimate; Phoenix's liquidationPrice is often -1 or mis-scaled. */
 function liqOf(p: RiskPosition, mark: number, maxLeverage?: number) {
   const mm = (p.mm ?? 0) > 0 ? p.mm! : 0.5 / Math.max(2, maxLeverage || 20);
-  if (usableLiq(p.liq, mark)) return p.liq;
-  return estimateLiqPrice(p.side, p.entry || mark, p.leverage, mm);
+  const est = estimateLiqPrice(p.side, p.entry || mark, p.leverage, mm);
+  const pick = est ?? (usableLiq(p.liq, mark) ? p.liq : null);
+  if (pick == null || !usableLiq(pick, mark)) return null;
+  // A long's estimated liq must sit below the mark, a short's above.
+  if (p.side === 'long' && pick >= mark) return null;
+  if (p.side === 'short' && pick <= mark) return null;
+  return pick;
 }
 
 /** Liquidation map for one market: estimated position value by liquidation price, longs below the mark, shorts above.
@@ -196,14 +201,11 @@ export async function getLiqMap(symbol: string, levels = 36, span = 60) {
   }
   if (!pts.length) return { ...empty, ready: true, source };
 
-  const capLo = m.mark * (1 - span / 100);
-  const capHi = m.mark * (1 + span / 100);
-  const inWin = pts.filter((p) => p.liq >= capLo && p.liq <= capHi);
-  const use = inWin.length ? inWin : pts;
-  let lo = Math.min(m.mark * 0.9, ...use.map((p) => p.liq)) * 0.98;
-  let hi = Math.max(m.mark * 1.1, ...use.map((p) => p.liq)) * 1.02;
-  if (inWin.length) { lo = Math.max(capLo, lo); hi = Math.min(capHi, hi); }
-  if (!(hi > lo)) { lo = capLo; hi = capHi; }
+  // Always keep the map around the mark (±span). Outliers would squash nearby bars.
+  const lo = m.mark * (1 - span / 100);
+  const hi = m.mark * (1 + span / 100);
+  const use = pts.filter((p) => p.liq >= lo && p.liq <= hi);
+  if (!use.length) return { ...empty, ready: true, source: 'none' as const, tracked: 0 };
   const step = (hi - lo) / levels;
   const rows = Array.from({ length: levels }, (_, i) => ({ price: lo + step * (i + 0.5), long: 0, short: 0 }));
   let tracked = 0;
