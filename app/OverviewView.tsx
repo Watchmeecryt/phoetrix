@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { Donut, PALETTE, Spark, TSChart, UP, DOWN } from '@/components/Chart';
 import { CountUp } from '@/components/CountUp';
-import { Kpi, Panel, RANGES, Seg, Skeleton, Switch, Sym, inRange, type Range } from '@/components/ui';
+import { Kpi, Panel, RANGES, Seg, Skeleton, Switch, Sym, clampRange, historyStartOf, inRange, type Range } from '@/components/ui';
 import { useApi } from '@/components/useApi';
 import { VolumeExplorer } from '@/components/VolumeExplorer';
 import { day, heatColor, num, pct, price, usd } from '@/lib/fmt';
@@ -32,15 +32,21 @@ export function OverviewView() {
   const [tvlRange, setTvlRange] = useState<Range>('ALL');
   const [feeCum, setFeeCum] = useState(false);
   const [feeRange, setFeeRange] = useState<Range>('90D');
-  const oiRows = useMemo(() => inRange((data?.stats ?? []).map((s) => ({ t: s.t, oi: s.oi, volume: s.volume })), oiRange), [data?.stats, oiRange]);
+  const oiStart = historyStartOf(data?.stats);
+  const tvlStart = historyStartOf(data?.llama.tvl);
+  const feeStart = historyStartOf(data?.llama.fees);
+  const oiR = clampRange(oiRange, oiStart);
+  const tvlR = clampRange(tvlRange, tvlStart);
+  const feeR = clampRange(feeRange, feeStart);
+  const oiRows = useMemo(() => inRange((data?.stats ?? []).map((s) => ({ t: s.t, oi: s.oi, volume: s.volume })), oiR), [data?.stats, oiR]);
   const tvlRows = useMemo(() => {
     const vol = new Map((data?.stats ?? []).map((s) => [Math.floor(s.t / 864e5), s.volume]));
-    return inRange((data?.llama.tvl ?? []).map((p) => ({ t: p.t, tvl: p.v, turnover: p.v ? (vol.get(Math.floor(p.t / 864e5)) ?? 0) / p.v : 0 })), tvlRange);
-  }, [data?.llama.tvl, data?.stats, tvlRange]);
+    return inRange((data?.llama.tvl ?? []).map((p) => ({ t: p.t, tvl: p.v, turnover: p.v ? (vol.get(Math.floor(p.t / 864e5)) ?? 0) / p.v : 0 })), tvlR);
+  }, [data?.llama.tvl, data?.stats, tvlR]);
   const feeRows = useMemo(() => {
     let run = 0;
-    return inRange(data?.llama.fees ?? [], feeRange).map((p) => ({ t: p.t, fees: p.v, cum: (run += p.v) }));
-  }, [data?.llama.fees, feeRange]);
+    return inRange(data?.llama.fees ?? [], feeR).map((p) => ({ t: p.t, fees: p.v, cum: (run += p.v) }));
+  }, [data?.llama.fees, feeR]);
 
   if (!data) return error ? <Panel title="Overview"><div className="empty">{error}</div></Panel> : <Panel title="Overview"><Skeleton rows={10} /></Panel>;
   const k = data.kpis;
@@ -80,16 +86,16 @@ export function OverviewView() {
       <VolumeExplorer total={data.stats.map((s) => ({ t: s.t, v: s.volume }))} />
 
       <div className="grid g-2 wide-3">
-        <Panel title="Open interest history" tip="Phoenix's total open interest at the end of each day, with daily volume on the right axis." expandable pad right={<Seg label="Range" value={oiRange} onChange={setOiRange} options={RANGES} />}>
+        <Panel title="Open interest history" tip="Phoenix's total open interest at the end of each day, with daily volume on the right axis." expandable pad right={<Seg label="Range" value={oiR} onChange={setOiRange} options={RANGES} start={oiStart} />}>
           <TSChart data={oiRows} height={280} fmtX={day} fmtY={(v) => usd(v)} fmtY2={(v) => usd(v)} brush
             series={[{ key: 'volume', name: 'Daily volume', kind: 'bar', axis: 'right', color: PALETTE[8] }, { key: 'oi', name: 'Open interest', kind: 'area', color: PALETTE[0] }]} />
         </Panel>
-        <Panel title="TVL" tip="Phoenix Perps TVL from DefiLlama, with turnover (daily volume ÷ TVL) on the right axis." expandable pad right={<Seg label="Range" value={tvlRange} onChange={setTvlRange} options={RANGES} />}>
+        <Panel title="TVL" tip="DefiLlama TVL from 7 Oct 2026 (Ember USDC vault plus SOL on trader accounts, rent excluded). Earlier points are the on-chain USDC vault only. Turnover is daily volume ÷ TVL." expandable pad right={<Seg label="Range" value={tvlR} onChange={setTvlRange} options={RANGES} start={tvlStart} />}>
           <TSChart data={tvlRows} height={280} fmtX={day} fmtY={(v) => usd(v)} fmtY2={(v) => `${v.toFixed(1)}×`} brush
             series={[{ key: 'tvl', name: 'TVL', kind: 'area', color: PALETTE[6] }, { key: 'turnover', name: 'Turnover', kind: 'line', axis: 'right', color: PALETTE[4], dashed: true }]} />
         </Panel>
         <Panel title="Fees" tip="Phoenix Perps daily fees from DefiLlama. Cumulative adds each day to the total." expandable pad
-          right={<><Seg label="Range" value={feeRange} onChange={setFeeRange} options={RANGES} /><Switch on={feeCum} onChange={setFeeCum} label="Cumulative" /></>}>
+          right={<><Seg label="Range" value={feeR} onChange={setFeeRange} options={RANGES} start={feeStart} /><Switch on={feeCum} onChange={setFeeCum} label="Cumulative" /></>}>
           <TSChart key={String(feeCum)} data={feeRows} height={280} fmtX={day} fmtY={(v) => usd(v)} fmtY2={(v) => usd(v)} brush
             series={feeCum ? [{ key: 'cum', name: 'Cumulative fees', kind: 'area', color: PALETTE[0] }] : [{ key: 'fees', name: 'Daily fees', kind: 'bar', color: PALETTE[0] }, { key: 'cum', name: 'Cumulative', kind: 'line', axis: 'right', color: PALETTE[1] }]} />
         </Panel>
@@ -198,7 +204,7 @@ export function OverviewView() {
                 const max = data.analytics!.vol[0]?.rv || 1;
                 return (
                   <Link key={v.symbol} href={`/markets/${v.symbol}`} className="rv-row">
-                    <Sym symbol={v.symbol} logo={v.logo} />
+                    <Sym symbol={v.symbol} logo={v.logo} iconOnly />
                     <span className="rv-name">{v.symbol}</span>
                     <span className="rv-track" aria-hidden><span className="rv-bar" style={{ width: `${(v.rv / max) * 100}%` }} /></span>
                     <span className="r mono">{v.rv.toFixed(1)}%</span>

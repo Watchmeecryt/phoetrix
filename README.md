@@ -4,11 +4,11 @@ A live analytics and risk dashboard for **Phoenix perpetuals on Solana**: market
 
 Built for the Solana Foundation **Perps and Prediction Markets** hackathon (Infrastructure track: data, analytics and risk dashboards).
 
-![Phoetrix](docs/screenshot-markets.png)
+![Phoetrix markets in the cards layout](docs/screenshot-markets.png)
 
 ## Contents
 
-- [What it does](#what-it-does)
+- [Features](#features)
 - [Pages](#pages)
 - [Where the data comes from](#where-the-data-comes-from)
 - [Risk methodology](#risk-methodology)
@@ -20,26 +20,79 @@ Built for the Solana Foundation **Perps and Prediction Markets** hackathon (Infr
 - [Project layout](#project-layout)
 - [Limits and honesty notes](#limits-and-honesty-notes)
 
-## What it does
+## Features
 
-- **Landing** (`/`): a one-screen welcome with live headline figures and a link into the dashboard.
-- **Overview** (`/dashboard`): TVL, open interest, 24h and all-time volume, all-time fees, accounts, long/short split, 24h liquidations, top pair and best mover. A volume explorer (stacked by market, total or share %, 7D–All ranges, cumulative switch, Top 5 / Top 10 / pick markets, drag-to-zoom brush, click a day for its per-market split, all-time volume by market). Open-interest history, TVL with turnover, fees with cumulative line, taker flow, trader profitability, market heatmap, long vs short positioning, OI leader tiles with sparklines, gainers and losers, 24h realised volatility from 5-minute returns, a return-correlation heatmap and a funding heatmap.
-- **Perp markets**: screener with sector chips, sparklines, open-interest cap usage and a card or table layout (cards by default); sector donut, sector comparison and top open interest.
-- **Compare exchanges**: Phoenix versus other on-chain perp venues (Hyperliquid, Lighter, Extended) and centralized exchanges (Binance, Bybit, OKX) on shared markets — volume, open interest, book depth, fees, slippage and funding, from each venue’s public API.
-- **Stocks & commodities**: the same view limited to stocks, ETFs, commodities and FX.
-- **Market pages** (`/markets/[symbol]`): mark, 24h range, volume, open interest and cap, funding with countdown, mark vs oracle, spread and fees; price, mark and volume chart (or trades) with zoom; funding history with cumulative; trade-vs-mark premium; depth chart; liquidation map; book balance gauge with liquidity bands; live order book and tape.
-- **Funding & carry**: multi-market funding history (yearly, hourly or cumulative), yearly funding by market, a funding pressure bubble map, a carry ladder (perp leg only, labelled), and a board with the next-payment countdown and funding paid per hour.
-- **Open interest**: history with volume, OI ÷ TVL and volume ÷ OI ratios, share donut, OI by market, markets closest to their cap and a full table.
-- **Live trades**: real-time tape across all markets.
-- **Traders**: activity funnel, profitability, leverage by side, leaders by profit, volume, size and losses, biggest open books, and the full leaderboard.
-- **Trader profiles**: account value, risk card, PnL with 5m–1d buckets split into realised and open, positions, trades, funding, closed positions and liquidations.
-- **Versus**: two wallets head to head. Enter-to-compare with validation and swap, live badge, last-updated time, auto-refresh switch, refresh button and PnL bucket (5m–1d); wallet PnL banners, portfolio cards, PnL and equity gaps, 24 scored stats, overlaid PnL (total, realised, open, all parts; cumulative or per bucket), side-by-side risk gauges, exposure by market and each wallet's positions, fills, funding and closed trades.
-- **Risk**: leverage distribution, liquidation-price clusters, positions closest to liquidation, per-market risk score and mark vs oracle price.
-- **Liquidations**: 24h liquidations by hour, by market and by side, a per-market liquidation map, positions at risk and the liquidation tape.
-- **Fees & TVL**: daily, weekly or monthly fees with cumulative line, take rate, volume vs fee rate, fee yield on TVL, estimated fees by market (labelled as estimates) and an estimated monthly table.
-- **Global context**: crypto market cap, BTC dominance, Fear & Greed, BTC price, Solana and Phoenix TVL, chains by TVL, top 10 coins and trending coins (non-Phoenix data, labelled).
-- **Everywhere**: grouped sidebar that collapses to icons, a slide-in drawer on phones, ⌘K search for pages, markets and wallets, full-screen charts, light and dark themes, full-width layout from phone to 2560px.
-- **Wallet**: connect Phantom, Solflare or Backpack (read-only, nothing is signed) to jump to your own profile, see your row on the leaderboard, or put yourself in Versus.
+A page-by-page look at what Phoetrix shows. Wording stays plain; every item below is in the live app.
+
+### 🔥 Landing (`/`)
+
+A full-screen welcome with live headline figures, a 24-hour volume-by-hour strip, the top movers, and two action tiles: enter the dashboard, or trade on Phoenix.
+
+### 📊 Overview (`/dashboard`)
+
+The main desk: TVL, open interest, 24-hour and all-time volume, all-time fees, accounts, long/short open interest, 24-hour liquidations, the top pair and the best 24-hour mover.
+
+From here you can also open:
+
+- The **trading volume** explorer — stacked by market, as a total, or as share %; 7D–All ranges; a cumulative switch; Top 5, Top 10 or a pick list of up to 12 markets (chips with icons and colours, plus a chart legend); drag-to-zoom; click a day for that day's split and an all-time-by-market chart.
+- Open-interest history, TVL with turnover, and fees with a cumulative line.
+- **Taker flow** for the last 24 hours (buy vs sell) and a link through to liquidations.
+- **Trader profitability** — how many scanned accounts are in profit versus at a loss, with long/short open interest.
+- A market heatmap, long vs short positioning, open-interest leader tiles, and 24-hour gainers and losers.
+- **Realised volatility** (annualised from 5-minute log returns, top 8 by volume) and an 8-market **return-correlation** heatmap (crypto mixed with stocks).
+- A funding heatmap, with a link to the full funding page.
+
+### 🗂️ Markets (`/markets`)
+
+A screener for every Phoenix perp, with sector chips, sparklines and open-interest cap usage. Switch between a **card** layout (the default) and a **table**. Sector donut, sector comparison and top open interest sit alongside. `/rwa` is the same view limited to stocks, ETFs, commodities and FX.
+
+### 🔎 Market detail (`/markets/[symbol]`)
+
+One market in full: mark price, 24-hour range, volume, open interest and cap, **funding with a countdown to the next payment**, mark versus oracle, spread and listed fees. Price, mark and volume (or trades) on a zoomable chart. Funding history with a running total, trade-versus-mark premium, depth chart, **liquidation map**, book balance with liquidity bands, and the live order book and tape.
+
+### 💸 Funding & carry (`/funding`)
+
+Live 1-hour rates with a **countdown to the next payment**. Phoenix's published **8-hour and yearly equivalents**, plus day, week and month figures scaled from the current hour. A **cost-to-hold calculator** on the selected market (what a position would cost at today's rate). Multi-market funding history (yearly, hourly or cumulative), yearly funding by market, a funding pressure bubble map, a carry ladder (perp leg only, labelled as such), and an **all-markets table** — click a row to pin it and add it to the history chart.
+
+### 📈 Open interest (`/open-interest`)
+
+Exchange open-interest history with daily volume, OI ÷ TVL and volume ÷ OI ratios, a share donut, OI by market, markets closest to their cap, and a full table.
+
+### ⚡ Liquidations (`/liquidations`)
+
+24-hour liquidations by hour, by market and by side, a per-market **liquidation map**, positions at risk, and the liquidation tape.
+
+### 🛡️ Risk (`/risk`)
+
+Leverage distribution, liquidation-price clusters, positions closest to liquidation, a per-market risk score, and mark versus oracle (price-feed health). Realised volatility, correlation, taker flow and trader profitability live on the Overview, where the underlying series are built.
+
+### 👥 Traders (`/traders`) and 🔍 trader lookup (`/trader`, `/trader/[address]`)
+
+Activity funnel, profitability, leverage by side, leaders by profit, volume, size and losses, the biggest open books, and the full leaderboard. Search or paste a wallet to open a profile: account value, a risk card, PnL in 5-minute to 1-day buckets split into realised and open, positions, trades, funding, closed positions and liquidations, with a **robot avatar** for each wallet. Connect Phantom, Solflare or Backpack (read-only — nothing is signed) to jump to your own profile or your leaderboard row.
+
+### 🤖 Versus (`/versus?a=&b=`)
+
+Two wallets head to head, each with its robot avatar. Enter-to-compare with validation and swap, a live badge, last-updated time, auto-refresh, a refresh button and a PnL bucket (5 minutes to 1 day). Wallet PnL banners, portfolio cards, PnL and equity gaps, 24 scored stats, overlaid PnL (total, realised, open, or all parts; cumulative or per bucket), side-by-side risk gauges, exposure by market, and each wallet's positions, fills, funding and closed trades.
+
+### ⚖️ Compare exchanges (`/compare`)
+
+Phoenix versus other on-chain perp venues (Hyperliquid, Lighter, Extended) and centralized exchanges (Binance, Bybit, OKX) on shared markets — volume, open interest, book depth, fees, slippage and funding — from each venue's public API. Maker/taker fees are the published base-tier rates, labelled as such.
+
+### 💰 Fees & TVL (`/fees`)
+
+Daily, weekly or monthly fees with a cumulative line, take rate, volume versus fee rate, fee yield on TVL, a TVL chart with turnover, estimated fees by market (labelled as estimates) and an estimated monthly table.
+
+### 🌍 Global context (`/global`)
+
+Crypto market cap, BTC dominance, Fear & Greed, BTC price, Solana and Phoenix TVL, chains by TVL, the top 10 coins and trending coins. Non-Phoenix sources are labelled in the app.
+
+### 📡 Live tape (`/live`)
+
+A real-time tape of trades across all Phoenix markets, with a per-market book and price chart when you pin a pair.
+
+### 📷 Chart camera
+
+Most panels have a camera button that saves a snapshot of that chart, with the Phoetrix mark in the corner, for sharing or reference.
 
 ## Pages
 

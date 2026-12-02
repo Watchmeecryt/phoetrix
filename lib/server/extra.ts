@@ -1,5 +1,6 @@
 import 'server-only';
 import { cached, phoenixGet } from './cache';
+import { mergeVaultTvl, scheduleTvlBackfill } from './tvlBackfill';
 import { getCandles, getMarkets, getVolumeInternals, loadLeadersPublic } from './phoenix';
 
 type Pt = { t: number; v: number };
@@ -20,9 +21,9 @@ export async function getExchangeStats() {
   });
 }
 
-/** Phoenix Perp TVL and daily fees as tracked by DefiLlama. */
+/** Phoenix Perp TVL (DefiLlama, merged with the persisted USDC-vault backfill) and daily fees. */
 export async function getLlama() {
-  const tvl = await cached('llama-tvl', 30 * 60_000, async () => {
+  const official = await cached('llama-tvl', 30 * 60_000, async () => {
     const r = await ext<{ tvl: { date: number; totalLiquidityUSD: number }[] }>('https://api.llama.fi/protocol/phoenix-perp');
     return r.tvl.map((x) => ({ t: x.date * 1000, v: x.totalLiquidityUSD }));
   }).catch(() => [] as Pt[]);
@@ -30,6 +31,8 @@ export async function getLlama() {
     const r = await ext<{ totalDataChart: [number, number][] }>('https://api.llama.fi/summary/fees/phoenix-perp?dataType=dailyFees');
     return r.totalDataChart.map(([t, v]) => ({ t: t * 1000, v }));
   }).catch(() => [] as Pt[]);
+  scheduleTvlBackfill();
+  const tvl = mergeVaultTvl(official);
   const sum = (days: number) => {
     const cut = Date.now() - days * DAY;
     return fees.filter((f) => f.t >= cut).reduce((s, f) => s + f.v, 0);

@@ -3,7 +3,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Bubbles, CatBars, PALETTE, TSChart, UP, DOWN } from '@/components/Chart';
 import { FundingCountdown, FundingDetail, rwaTag } from '@/components/FundingDetail';
-import { Chips, Empty, Kpi, Pager, Panel, Seg, Skeleton, SortTh, Sym, inRange, paginate, type Range } from '@/components/ui';
+import { Chips, Empty, Kpi, Pager, Panel, Seg, Skeleton, SortTh, Sym, inRange, paginate, type Range, clampRange, historyStartOf } from '@/components/ui';
 import { useApi } from '@/components/useApi';
 import { day, pct, usd } from '@/lib/fmt';
 import type { MarketRow } from '@/lib/types';
@@ -58,10 +58,12 @@ export function FundingView({ initial }: { initial?: FundingRow[] | MarketRow[] 
     else if (top[0]) setFocus(top[0]);
   }, [listed, picked.length, sp]);
   const { data: multi, error: mErr, loading: mLoad } = useApi<Record<string, { t: number; rate: number }[]>>(picked.length ? `/api/funding-multi?symbols=${picked.join(',')}` : null, { every: 300000, retry: true });
+  const fundStart = historyStartOf(picked.flatMap((s) => multi?.[s] ?? []));
+  const rangeC = clampRange(range, fundStart);
   const hist = useMemo(() => {
     const m = new Map<number, Record<string, number>>();
     const acc: Record<string, number> = {};
-    for (const s of picked) for (const p of inRange(multi?.[s] ?? [], range)) {
+    for (const s of picked) for (const p of inRange(multi?.[s] ?? [], rangeC)) {
       const r = m.get(p.t) ?? { t: p.t };
       r[s] = mode === 'apr' ? p.rate * 24 * 365 : p.rate;
       m.set(p.t, r);
@@ -69,7 +71,7 @@ export function FundingView({ initial }: { initial?: FundingRow[] | MarketRow[] 
     const rows = [...m.values()].sort((a, b) => a.t - b.t);
     if (mode === 'cum') return rows.map((r) => { const o: Record<string, number> = { t: r.t }; for (const s of picked) if (r[s] != null) o[s] = acc[s] = (acc[s] || 0) + r[s]; return o; });
     return rows;
-  }, [multi, picked, range, mode]);
+  }, [multi, picked, rangeC, mode]);
   const histSpanDays = hist.length ? (hist[hist.length - 1].t - hist[0].t) / 86400000 : 0;
   const byCat = useMemo(() => listed.filter((m) => inCat(m, asset)), [listed, asset]);
   const rows = useMemo(() => {
@@ -149,7 +151,7 @@ export function FundingView({ initial }: { initial?: FundingRow[] | MarketRow[] 
         toolbar={
           <>
             <Seg label="Units" value={mode} onChange={setMode} options={[{ v: 'apr', l: 'Yearly %' }, { v: 'hourly', l: 'Hourly %' }, { v: 'cum', l: 'Cumulative' }]} />
-            <Seg label="Range" value={range} onChange={setRange} options={[{ v: '1D', l: '24H' }, { v: '7D', l: '7D' }, { v: '30D', l: '1M' }, { v: 'ALL', l: 'All' }]} />
+            <Seg label="Range" value={rangeC} onChange={setRange} options={[{ v: '1D', l: '24H' }, { v: '7D', l: '7D' }, { v: '30D', l: '1M' }, { v: 'ALL', l: 'All' }]} start={fundStart} />
           </>
         }>
         <div className="chip-picker">

@@ -1,12 +1,14 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { CatBars, PALETTE, TSChart } from './Chart';
-import { Chips, Panel, RANGES, Seg, Switch, inRange, type Range } from './ui';
+import { Chips, Panel, RANGES, Seg, Switch, clampRange, historyStartOf, inRange, type Range } from './ui';
 import { useApi } from './useApi';
 import { day, usd } from '@/lib/fmt';
 
 type Vols = { ready: boolean; loaded: number; totals: { symbol: string; logo: string | null; sector: string; total: number; rate: number }[]; symbols: string[]; series: Record<string, [number, number][]> };
 type DayRows = { day: number; rows: { symbol: string; logo: string | null; v: number }[] };
+
+const dayT = (t: number) => Math.floor(Number(t) / 864e5) * 864e5;
 
 /** Daily volume (or estimated fees) by market: ranges, cumulative switch, market chips, stacked view, click a day for its per-market split. */
 export function VolumeExplorer({ total, mode = 'volume', title }: { total: { t: number; v: number }[]; mode?: 'volume' | 'fees'; title?: string }) {
@@ -16,10 +18,19 @@ export function VolumeExplorer({ total, mode = 'volume', title }: { total: { t: 
   const [pick, setPick] = useState<'top5' | 'top10' | 'custom'>('top5');
   const [custom, setCustom] = useState<string[]>([]);
   const [dayPick, setDayPick] = useState<number | null>(null);
+  const seeded = useRef(false);
+  const volStart = historyStartOf(total);
+  const rangeC = clampRange(range, volStart);
   const base = useApi<Vols>('/api/volumes', { every: 120000 });
   const lastDay = total.at(-2)?.t ?? total.at(-1)?.t ?? null;
-  useEffect(() => { if (dayPick == null && lastDay) setDayPick(lastDay); }, [lastDay, dayPick]);
+  useEffect(() => { if (dayPick == null && lastDay) setDayPick(dayT(lastDay)); }, [lastDay, dayPick]);
   const totals = base.data?.totals ?? [];
+  useEffect(() => {
+    if (pick !== 'custom' || seeded.current || !totals.length) return;
+    if (custom.length === 0) setCustom(totals.slice(0, 5).map((t) => t.symbol));
+    seeded.current = true;
+  }, [pick, totals, custom.length]);
+  const logoOf = useMemo(() => new Map(totals.map((t) => [t.symbol, t.logo])), [totals]);
   const syms = pick === 'top5' ? totals.slice(0, 5).map((t) => t.symbol) : pick === 'top10' ? totals.slice(0, 10).map((t) => t.symbol) : custom;
   const want = syms.join(',');
   const sel = useApi<Vols>(want ? `/api/volumes?symbols=${encodeURIComponent(want)}` : null, { every: 120000 });
@@ -31,30 +42,63 @@ export function VolumeExplorer({ total, mode = 'volume', title }: { total: { t: 
   }, [totals]);
   const k = mode === 'fees' ? avgRate : 1;
   const label = mode === 'fees' ? 'Est. fees' : 'Volume';
+  const includeOther = pick !== 'custom';
+  const keys = includeOther ? [...syms, 'Other'] : [...syms];
+  const colorOf = (s: string, i: number) => (s === 'Other' ? '#64748b' : PALETTE[i % PALETTE.length]);
 
   const rows = useMemo(() => {
     const series = sel.data?.series ?? {};
     const map = new Map<number, Record<string, number>>();
-    for (const p of total) map.set(p.t, { t: p.t, Total: p.v * k });
-    for (const s of syms) for (const [t, v] of series[s] ?? []) {
-      const r = map.get(t);
-      if (r) r[s] = v * (rate.get(s) ?? 1);
+    for (const p of total) {
+      const t = dayT(p.t);
+      const r = map.get(t) ?? { t, Total: 0 };
+      r.Total = (r.Total || 0) + p.v * k;
+      map.set(t, r);
+    }
+    for (const s of syms) {
+      for (const [raw, v] of series[s] ?? []) {
+        const t = dayT(raw);
+        const r = map.get(t) ?? { t, Total: 0 };
+        r[s] = (r[s] || 0) + v * (rate.get(s) ?? 1);
+        map.set(t, r);
+      }
     }
     let out = [...map.values()].sort((a, b) => a.t - b.t);
-    out = out.map((r) => ({ ...r, Other: Math.max(0, r.Total - syms.reduce((a, s) => a + (r[s] || 0), 0)) }));
-    out = inRange(out as { t: number }[] as Record<string, number>[] & { t: number }[], range) as Record<string, number>[];
-    if (view === 'share') out = out.map((r) => { const o: Record<string, number> = { t: r.t }; for (const s of [...syms, 'Other']) o[s] = r.Total ? ((r[s] || 0) / r.Total) * 100 : 0; return o; });
-    if (cum && view !== 'share') {
+    out = out.map((r) => {
+      const used = syms.reduce((a, s) => a + (r[s] || 0), 0);
+      return includeOther ? { ...r, Other: Math.max(0, (r.Total || 0) - used) } : r;
+    });
+    out = inRange(out as { t: number }[] as Record<string, number>[] & { t: number }[], rangeC) as Record<string, number>[];
+    if (view === 'share') {
+      out = out.map((r) => {
+        const denom = includeOther ? (r.Total || 0) : keys.reduce((a, s) => a + (r[s] || 0), 0);
+        const o: Record<string, number> = { t: r.t };
+        for (const s of keys) o[s] = denom ? ((r[s] || 0) / denom) * 100 : 0;
+        return o;
+      });
+    }
+    if (cum) {
       const acc: Record<string, number> = {};
-      out = out.map((r) => { const o: Record<string, number> = { t: r.t }; for (const key of Object.keys(r)) if (key !== 't') o[key] = acc[key] = (acc[key] || 0) + r[key]; return o; });
+      out = out.map((r) => {
+        const o: Record<string, number> = { t: r.t };
+        for (const key of Object.keys(r)) if (key !== 't') o[key] = acc[key] = (acc[key] || 0) + r[key];
+        return o;
+      });
     }
     return out;
-  }, [total, sel.data, want, range, cum, view, rate, k]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [total, sel.data, want, rangeC, cum, view, rate, k, includeOther]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const inWin = useMemo(() => {
-    const r = inRange(total.map((p) => ({ t: p.t, v: p.v })), range);
-    return r.reduce((s, p) => s + p.v, 0) * k;
-  }, [total, range, k]);
+    const r = inRange(total.map((p) => ({ t: dayT(p.t), v: p.v })), rangeC);
+    const seen = new Set<number>();
+    let sum = 0;
+    for (const p of r) {
+      if (seen.has(p.t)) continue;
+      seen.add(p.t);
+      sum += p.v;
+    }
+    return sum * k;
+  }, [total, rangeC, k]);
   const fmtY = view === 'share' ? (v: number) => `${v.toFixed(0)}%` : (v: number) => usd(v);
   const series =
     view === 'total'
@@ -62,10 +106,24 @@ export function VolumeExplorer({ total, mode = 'volume', title }: { total: { t: 
           { key: 'Total', name: `Daily ${label.toLowerCase()}`, color: PALETTE[0], kind: cum ? ('area' as const) : ('bar' as const) },
           ...(cum ? [] : [{ key: 'ma7', name: '7-day average', color: PALETTE[1], kind: 'line' as const }]),
         ]
-      : [...syms, 'Other'].map((s, i) => ({ key: s, name: s, color: s === 'Other' ? '#64748b' : PALETTE[i % PALETTE.length], kind: view === 'share' || cum ? ('area' as const) : ('bar' as const), stack: 'a' }));
-  const data = view === 'total' && !cum ? rows.map((r, i) => ({ ...r, ma7: rows.slice(Math.max(0, i - 6), i + 1).reduce((s, x) => s + x.Total, 0) / Math.min(7, i + 1) })) : rows;
+      : keys.map((s, i) => ({
+          key: s,
+          name: s,
+          color: colorOf(s, i),
+          kind: view === 'share' || cum ? ('area' as const) : ('bar' as const),
+          stack: 'a' as const,
+        }));
+  const data = view === 'total' && !cum
+    ? rows.map((r, i) => ({ ...r, ma7: rows.slice(Math.max(0, i - 6), i + 1).reduce((s, x) => s + x.Total, 0) / Math.min(7, i + 1) }))
+    : rows;
 
   const byMarket = totals.slice(0, 15).map((t, i) => ({ name: t.symbol, value: t.total * (mode === 'fees' ? t.rate : 1), i }));
+  const chipOptions = totals.slice(0, 40).map((t) => {
+    const i = syms.indexOf(t.symbol);
+    return { v: t.symbol, l: t.symbol, img: t.logo, color: i >= 0 ? colorOf(t.symbol, i) : undefined };
+  });
+  const selectedChips = syms.map((s, i) => ({ v: s, l: s, img: logoOf.get(s), color: colorOf(s, i) }));
+  const toggleCustom = (s: string) => setCustom((c) => (c.includes(s) ? c.filter((x) => x !== s) : c.length >= 12 ? c : [...c, s]));
 
   return (
     <>
@@ -79,24 +137,40 @@ export function VolumeExplorer({ total, mode = 'volume', title }: { total: { t: 
         toolbar={
           <>
             <Seg label="View" value={view} onChange={setView} options={[{ v: 'stack', l: 'By market' }, { v: 'total', l: 'Total' }, { v: 'share', l: 'Share %' }]} />
-            <Seg label="Range" value={range} onChange={setRange} options={RANGES} />
+            <Seg label="Range" value={rangeC} onChange={setRange} options={RANGES} start={volStart} />
             <Switch on={cum} onChange={setCum} label="Cumulative" />
             <span className="sp" />
             <Seg label="Markets" value={pick} onChange={setPick} options={[{ v: 'top5', l: 'Top 5' }, { v: 'top10', l: 'Top 10' }, { v: 'custom', l: 'Pick' }]} />
           </>
         }
       >
-        {pick === 'custom' ? (
-          <div className="toolbar">
-            <Chips value={custom} onToggle={(s) => setCustom((c) => (c.includes(s) ? c.filter((x) => x !== s) : c.length >= 12 ? c : [...c, s]))}
-              options={totals.slice(0, 40).map((t) => ({ v: t.symbol, l: t.symbol, img: t.logo }))} />
-          </div>
-        ) : null}
-        <div className="panel-b">
-          {total.length ? (
-            <TSChart key={view + String(cum) + range} data={data} series={series} height={340} fmtY={fmtY} fmtX={day} brush onPick={(t) => setDayPick(t)} />
+        <div className="toolbar vol-picks">
+          {pick === 'custom' ? (
+            <>
+              <span className="muted" style={{ fontSize: 12 }}>{custom.length}/12 markets</span>
+              <Chips value={custom} onToggle={toggleCustom} options={chipOptions} />
+            </>
+          ) : selectedChips.length ? (
+            <Chips value={syms} onToggle={() => {}} options={selectedChips} readOnly />
           ) : (
-            <div className="empty" style={{ height: 340 }}>Loading daily history…</div>
+            <span className="muted" style={{ fontSize: 12 }}>Loading markets…</span>
+          )}
+        </div>
+        <div className="panel-b">
+          {total.length && (view === 'total' || syms.length) ? (
+            <TSChart
+              key={`${view}-${cum}-${rangeC}-${want}`}
+              data={data}
+              series={series}
+              height={340}
+              fmtY={fmtY}
+              fmtX={day}
+              brush
+              legend
+              onPick={(t) => setDayPick(dayT(t))}
+            />
+          ) : (
+            <div className="empty" style={{ height: 340 }}>{total.length ? 'Select up to 12 markets to plot.' : 'Loading daily history…'}</div>
           )}
         </div>
       </Panel>

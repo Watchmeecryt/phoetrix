@@ -3,7 +3,7 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { CatBars, Donut, PALETTE, TSChart } from '@/components/Chart';
 import { CountUp } from '@/components/CountUp';
-import { Empty, Kpi, Pager, Panel, RANGES, Seg, Skeleton, Sym, inRange, paginate, type Range } from '@/components/ui';
+import { Empty, Kpi, Pager, Panel, RANGES, Seg, Skeleton, Sym, clampRange, historyStartOf, inRange, paginate, type Range } from '@/components/ui';
 import { useApi } from '@/components/useApi';
 import { day, pct, usd } from '@/lib/fmt';
 import type { MarketRow } from '@/lib/types';
@@ -20,13 +20,15 @@ export function OIView() {
   const [range, setRange] = useState<Range>('ALL');
   const [ratio, setRatio] = useState<'oi' | 'ratio'>('oi');
   const [page, setPage] = useState(1);
+  const oiStart = historyStartOf(x?.stats);
+  const rangeC = clampRange(range, oiStart);
   const hist = useMemo(() => {
     const tvl = new Map((x?.llama.tvl ?? []).map((p) => [Math.floor(p.t / 864e5), p.v]));
     return inRange((x?.stats ?? []).map((s) => {
       const t = tvl.get(Math.floor(s.t / 864e5)) ?? 0;
       return { t: s.t, oi: s.oi, volume: s.volume, oiTvl: t ? s.oi / t : 0, volOi: s.oi ? s.volume / s.oi : 0 };
-    }), range);
-  }, [x, range]);
+    }), rangeC);
+  }, [x, rangeC]);
   if (!mk) return <Panel title="Open interest"><Skeleton rows={8} /></Panel>;
   const rows = [...mk].filter((m) => m.oiUsd > 0).sort((a, b) => b.oiUsd - a.oiUsd);
   const total = rows.reduce((s, m) => s + m.oiUsd, 0) || 1;
@@ -50,8 +52,8 @@ export function OIView() {
       </div>
       <Panel title={ratio === 'oi' ? 'Open interest history' : 'Leverage of the exchange'} expandable pad
         tip="End-of-day exchange open interest from Phoenix with daily volume. Ratios: OI ÷ TVL (how much of locked value is deployed) and volume ÷ OI (how fast positions turn over)."
-        right={<><Seg label="View" value={ratio} onChange={setRatio} options={[{ v: 'oi', l: 'OI & volume' }, { v: 'ratio', l: 'Ratios' }]} /><Seg label="Range" value={range} onChange={setRange} options={RANGES} /></>}>
-        <TSChart key={ratio + range} data={hist} height={360} fmtX={day} brush
+        right={<><Seg label="View" value={ratio} onChange={setRatio} options={[{ v: 'oi', l: 'OI & volume' }, { v: 'ratio', l: 'Ratios' }]} /><Seg label="Range" value={rangeC} onChange={setRange} options={RANGES} start={oiStart} /></>}>
+        <TSChart key={ratio + rangeC} data={hist} height={360} fmtX={day} brush
           fmtY={ratio === 'oi' ? (v) => usd(v) : (v) => `${v.toFixed(2)}×`} fmtY2={ratio === 'oi' ? (v) => usd(v) : (v) => `${v.toFixed(1)}×`}
           series={ratio === 'oi'
             ? [{ key: 'volume', name: 'Daily volume', kind: 'bar', axis: 'right', color: PALETTE[8] }, { key: 'oi', name: 'Open interest', kind: 'area', color: PALETTE[0] }]

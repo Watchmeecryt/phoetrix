@@ -5,7 +5,7 @@ import { Loader } from '@/components/Brand';
 import { FundingCountdown, FundingDetail } from '@/components/FundingDetail';
 import { Depth, Gauge, LiqLevels, PALETTE, TSChart, UP, DOWN } from '@/components/Chart';
 import { MarketSelect } from '@/components/MarketSelect';
-import { Empty, Kpi, Panel, Seg, Sym, inRange, type Range } from '@/components/ui';
+import { Empty, Kpi, Panel, Seg, Sym, inRange, type Range, clampRange, historyStartOf } from '@/components/ui';
 import { useApi } from '@/components/useApi';
 import { OrderBook, Tape, useStream } from '@/app/live/LiveView';
 import { day, num, pct, price, usd } from '@/lib/fmt';
@@ -36,11 +36,13 @@ export function MarketDetail({ symbol }: { symbol: string }) {
   }, [c1h]);
   const fmtX = tfFmt(tf);
   const rows = (candles ?? []).map((c) => ({ t: c.t, close: c.c, mark: c.m, volume: c.v, trades: c.n, hi: c.h, lo: c.l, premium: c.m ? ((c.c - c.m) / c.m) * 1e4 : 0 }));
+  const fundStart = historyStartOf(funding);
+  const fRangeC = clampRange(fRange, fundStart);
   const fRows = useMemo(() => {
-    const r = inRange(funding ?? [], fRange).map((p) => ({ t: p.t, rate: p.rate, apr: p.rate * 24 * 365 }));
+    const r = inRange(funding ?? [], fRangeC).map((p) => ({ t: p.t, rate: p.rate, apr: p.rate * 24 * 365 }));
     let run = 0;
     return r.map((p) => ({ ...p, cum: (run += p.rate) }));
-  }, [funding, fRange]);
+  }, [funding, fRangeC]);
   const bidUsd = (book?.bids ?? []).reduce((s, [p, q]) => s + p * q, 0);
   const askUsd = (book?.asks ?? []).reduce((s, [p, q]) => s + p * q, 0);
   const imb = bidUsd + askUsd ? (bidUsd / (bidUsd + askUsd)) * 100 : 50;
@@ -87,10 +89,10 @@ export function MarketDetail({ symbol }: { symbol: string }) {
 
       <div className="grid g-2 wide-3">
         <Panel title="Funding history" expandable tip="Phoenix's hourly funding rate per period (bars) and the running total paid by longs (line). Positive = longs pay. 24 hours, 7 days and 1 month use real payments from Phoenix." pad
-          right={<Seg label="Range" value={fRange} onChange={setFRange} options={[{ v: '1D', l: '24H' }, { v: '7D', l: '7D' }, { v: '30D', l: '1M' }, { v: 'ALL', l: 'All' }]} />}>
-          {fRange === '30D' && fRows.length > 0 && (fRows[fRows.length-1].t - fRows[0].t) < 25*86400000 ? <p className="muted" style={{ margin: '0 0 8px', fontSize: 12 }}>Loading older payments so the 1-month view can fill in…</p> : null}
-          <TSChart key={fRange} data={fRows} loading={!funding || fLoad ? (fErr ? 'Retrying funding history…' : 'Loading funding history…') : false} empty="No funding periods in this range." height={280}
-            fmtX={fRange === '1D' ? (t: number) => new Date(t).toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC' : day}
+          right={<Seg label="Range" value={fRangeC} onChange={setFRange} options={[{ v: '1D', l: '24H' }, { v: '7D', l: '7D' }, { v: '30D', l: '1M' }, { v: 'ALL', l: 'All' }]} start={fundStart} />}>
+          {fRangeC === '30D' && fRows.length > 0 && (fRows[fRows.length-1].t - fRows[0].t) < 25*86400000 ? <p className="muted" style={{ margin: '0 0 8px', fontSize: 12 }}>Loading older payments so the 1-month view can fill in…</p> : null}
+          <TSChart key={fRangeC} data={fRows} loading={!funding || fLoad ? (fErr ? 'Retrying funding history…' : 'Loading funding history…') : false} empty="No funding periods in this range." height={280}
+            fmtX={fRangeC === '1D' ? (t: number) => new Date(t).toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC' : day}
             fmtY={(v) => `${v.toFixed(4)}%`} fmtY2={(v) => `${v.toFixed(2)}%`} zero brush
             series={[{ key: 'rate', name: 'Rate / hour', kind: 'bar', color: UP, signColor: true }, { key: 'cum', name: 'Cumulative', kind: 'line', axis: 'right', color: PALETTE[0] }]} />
         </Panel>

@@ -63,11 +63,13 @@ export function Landing({ initial }: { initial: HomeMetrics }) {
           <div className="landing-actions">
             <Link href="/dashboard" className="land-tile land-go">
               <div className="l">Go</div>
-              <div className="v">Enter dashboard →</div>
+              <div className="v">Enter dashboard</div>
+              <span className="land-arrow" aria-hidden="true">→</span>
             </Link>
             <a className="land-tile land-trade" href="https://www.phoenix.trade" target="_blank" rel="noreferrer">
               <div className="l">Phoenix</div>
-              <div className="v">Trade on Phoenix ↗</div>
+              <div className="v">Trade on Phoenix</div>
+              <span className="land-arrow" aria-hidden="true">↗</span>
             </a>
           </div>
         </div>

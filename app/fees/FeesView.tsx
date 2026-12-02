@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { Donut, PALETTE, Spark, TSChart } from '@/components/Chart';
 import { CountUp } from '@/components/CountUp';
-import { Kpi, Panel, RANGES, Seg, Skeleton, Switch, Sym, inRange, type Range } from '@/components/ui';
+import { Kpi, Panel, RANGES, Seg, Skeleton, Switch, Sym, clampRange, historyStartOf, inRange, type Range } from '@/components/ui';
 import { useApi } from '@/components/useApi';
 import { VolumeExplorer } from '@/components/VolumeExplorer';
 import { day, pct, usd } from '@/lib/fmt';
@@ -18,6 +18,7 @@ export function FeesView() {
   const [cum, setCum] = useState(false);
   const [yRange, setYRange] = useState<Range>('ALL');
   const [period, setPeriod] = useState<'day' | 'week' | 'month'>('day');
+  const [tvlRange, setTvlRange] = useState<Range>('ALL');
 
   const fees = x?.llama.fees ?? [];
   const daily = useMemo(() => {
@@ -29,15 +30,25 @@ export function FeesView() {
       return { t: f.t, fees: f.v, volume: vv, bps: vv ? (f.v / vv) * 1e4 : 0, apr: tv ? ((f.v * 365) / tv) * 100 : 0 };
     });
   }, [fees, x]);
+  const feeStart = historyStartOf(fees);
+  const yieldStart = historyStartOf(daily.filter((d) => d.apr > 0 && d.volume > 0));
+  const tvlStart = historyStartOf(x?.llama.tvl);
+  const rangeC = clampRange(range, feeStart);
+  const yRangeC = clampRange(yRange, yieldStart);
+  const tvlR = clampRange(tvlRange, tvlStart);
+  const tvlRows = useMemo(() => {
+    const vol = new Map((x?.stats ?? []).map((s) => [Math.floor(s.t / 864e5), s.volume]));
+    return inRange((x?.llama.tvl ?? []).map((p) => ({ t: p.t, tvl: p.v, turnover: p.v ? (vol.get(Math.floor(p.t / 864e5)) ?? 0) / p.v : 0 })), tvlR);
+  }, [x, tvlR]);
   const bucketed = useMemo(() => {
-    const r = inRange(daily, range);
+    const r = inRange(daily, rangeC);
     const key = (t: number) => { const d = new Date(t); if (period === 'day') return t; if (period === 'month') return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1); const w = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - ((d.getUTCDay() + 6) % 7) * 864e5; return w; };
     const m = new Map<number, { t: number; fees: number; volume: number }>();
     for (const p of r) { const k = key(p.t); const o = m.get(k) ?? { t: k, fees: 0, volume: 0 }; o.fees += p.fees; o.volume += p.volume; m.set(k, o); }
     let run = 0;
     return [...m.values()].sort((a, b) => a.t - b.t).map((o) => ({ ...o, cum: (run += o.fees), bps: o.volume ? (o.fees / o.volume) * 1e4 : 0 }));
-  }, [daily, range, period]);
-  const yieldRows = useMemo(() => inRange(daily.filter((d) => d.apr > 0 && d.volume > 0), yRange).map((d, i, arr) => ({ ...d, apr7: arr.slice(Math.max(0, i - 6), i + 1).reduce((s, z) => s + z.apr, 0) / Math.min(7, i + 1) })), [daily, yRange]);
+  }, [daily, rangeC, period]);
+  const yieldRows = useMemo(() => inRange(daily.filter((d) => d.apr > 0 && d.volume > 0), yRangeC).map((d, i, arr) => ({ ...d, apr7: arr.slice(Math.max(0, i - 6), i + 1).reduce((s, z) => s + z.apr, 0) / Math.min(7, i + 1) })), [daily, yRangeC]);
   const monthly = useMemo(() => {
     if (!v) return { months: [] as string[], rows: [] as { symbol: string; logo: string | null; cells: number[]; total: number }[] };
     const months = new Set<string>();
@@ -66,16 +77,21 @@ export function FeesView() {
         <Kpi label="Fees · 7d" tip="Fees over the last 7 days, and the change against the 7 days before." value={usd(l.fees7d)} sub={prev7 ? <span className={l.fees7d >= prev7 ? 'up' : 'down'}>{pct(((l.fees7d - prev7) / prev7) * 100, 1)} vs prior week</span> : ''} />
         <Kpi label="Fees · 30d" tip="Fees over the last 30 days, and the yearly pace they imply." value={usd(l.fees30d)} sub={`${usd(l.fees30d * 12.17)} a year at this pace`} />
         <Kpi label="Take rate" tip="All-time fees divided by all-time volume, in basis points." value={`${take.toFixed(2)} bps`} sub="fees ÷ volume" />
-        <Kpi label="TVL" tip="Value locked in Phoenix Perps from DefiLlama." value={usd(l.tvlNow)} sub={<Spark values={l.tvl.slice(-30).map((p) => p.v)} w={120} h={22} />} />
+        <Kpi label="TVL" tip="Value locked in Phoenix Perps: DefiLlama from 7 Oct 2026, and the on-chain USDC vault on earlier days." value={usd(l.tvlNow)} sub={<Spark values={l.tvl.slice(-30).map((p) => p.v)} w={120} h={22} />} />
         <Kpi label="Fee yield on TVL" tip="Last 30 days of fees, annualised, divided by current TVL." value={l.tvlNow ? pct(((l.fees30d * 12.17) / l.tvlNow) * 100, 1, false) : '—'} sub="annualised" />
       </div>
       <Panel title="Fees collected" expandable pad tip="DefiLlama's fees for Phoenix Perps per day, week or month (bars), with the running total (line). Hover for the fee per $10k traded."
-        toolbar={<><Seg label="Bucket" value={period} onChange={setPeriod} options={[{ v: 'day', l: 'Daily' }, { v: 'week', l: 'Weekly' }, { v: 'month', l: 'Monthly' }]} /><Seg label="Range" value={range} onChange={setRange} options={RANGES} /><Switch on={cum} onChange={setCum} label="Cumulative only" /></>}>
+        toolbar={<><Seg label="Bucket" value={period} onChange={setPeriod} options={[{ v: 'day', l: 'Daily' }, { v: 'week', l: 'Weekly' }, { v: 'month', l: 'Monthly' }]} /><Seg label="Range" value={rangeC} onChange={setRange} options={RANGES} start={feeStart} /><Switch on={cum} onChange={setCum} label="Cumulative only" /></>}>
         <TSChart key={period + range + cum} data={bucketed} height={340} fmtX={day} fmtY={(z) => usd(z)} fmtY2={(z) => usd(z)} brush
           series={cum ? [{ key: 'cum', name: 'Cumulative fees', kind: 'area', color: PALETTE[0] }] : [{ key: 'fees', name: 'Fees', kind: 'bar', color: PALETTE[0] }, { key: 'cum', name: 'Cumulative', kind: 'line', axis: 'right', color: PALETTE[1] }]} />
       </Panel>
+      <Panel title="TVL" expandable pad tip="DefiLlama TVL from 7 Oct 2026 (Ember USDC vault plus SOL on trader accounts, rent excluded). Earlier points are the on-chain USDC vault only. Turnover is daily volume ÷ TVL."
+        right={<Seg label="Range" value={tvlR} onChange={setTvlRange} options={RANGES} start={tvlStart} />}>
+        <TSChart data={tvlRows} height={300} fmtX={day} fmtY={(z) => usd(z)} fmtY2={(z) => `${z.toFixed(1)}×`} brush
+          series={[{ key: 'tvl', name: 'TVL', kind: 'area', color: PALETTE[6] }, { key: 'turnover', name: 'Turnover', kind: 'line', axis: 'right', color: PALETTE[4], dashed: true }]} />
+      </Panel>
       <div className="grid g-2">
-        <Panel title="Volume and fee rate" expandable pad tip="Daily volume (bars) against what Phoenix earned per $10k traded that day (line, basis points)." right={<Seg label="Range" value={yRange} onChange={setYRange} options={RANGES} />}>
+        <Panel title="Volume and fee rate" expandable pad tip="Daily volume (bars) against what Phoenix earned per $10k traded that day (line, basis points)." right={<Seg label="Range" value={yRangeC} onChange={setYRange} options={RANGES} start={yieldStart} />}>
           <TSChart key={yRange} data={yieldRows} height={300} fmtX={day} fmtY={(z) => usd(z)} fmtY2={(z) => `${z.toFixed(2)} bps`} brush
             series={[{ key: 'volume', name: 'Volume', kind: 'bar', color: PALETTE[1] }, { key: 'bps', name: 'Fee rate (bps)', kind: 'line', axis: 'right', color: PALETTE[0] }]} />
         </Panel>
