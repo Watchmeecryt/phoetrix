@@ -212,7 +212,7 @@ export async function saveSnapshot() {
   const { gzipSync } = await import('node:zlib');
   const dir = cacheDir();
   await mkdir(dir, { recursive: true });
-  const entries = [...store.entries()].filter(([k]) => PERSIST_KEYS.test(k));
+  const entries = [...store.entries()].filter(([k, e]) => PERSIST_KEYS.test(k) && !(e.value instanceof Map));
   const extra: Record<string, unknown> = {};
   for (const [n, p] of persisters) { try { extra[n] = p.get(); } catch {} }
   const buf = gzipSync(Buffer.from(JSON.stringify({ v: 1, at: Date.now(), entries, extra })));

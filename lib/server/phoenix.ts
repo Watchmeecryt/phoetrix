@@ -47,29 +47,37 @@ type RestStats = {
   annualized_funding_rate: string;
 };
 
+async function loadStatsRest(): Promise<Map<string, RawStats>> {
+  const r = await phoenixGet<{ markets: RestStats[] }>('/v1/markets/stats/latest');
+  const m = new Map<string, RawStats>();
+  for (const s of r.markets) {
+    m.set(s.symbol, {
+      symbol: s.symbol,
+      timestamp: Date.now(),
+      openInterest: Number(s.open_interest),
+      markPrice: Number(s.mark_price),
+      oraclePrice: s.oracle_price ? Number(s.oracle_price) : undefined,
+      prevDayMarkPrice: Number(s.prev_day_mark_price),
+      dayVolumeUsd: Number(s.day_volume_usd),
+      // Phoenix funding rates (REST and WS) are already percentages
+      currentFundingRate: Number(s.current_funding_rate),
+      eightHourFundingRate: Number(s.eight_hour_funding_rate),
+      annualizedFundingRate: Number(s.annualized_funding_rate),
+    });
+  }
+  return m;
+}
+
 async function getStatsMap(): Promise<Map<string, RawStats>> {
   const live = hubStats();
-  if (live) return live;
-  return cached('stats-rest', 8_000, async () => {
-    const r = await phoenixGet<{ markets: RestStats[] }>('/v1/markets/stats/latest');
-    const m = new Map<string, RawStats>();
-    for (const s of r.markets) {
-      m.set(s.symbol, {
-        symbol: s.symbol,
-        timestamp: Date.now(),
-        openInterest: Number(s.open_interest),
-        markPrice: Number(s.mark_price),
-        oraclePrice: s.oracle_price ? Number(s.oracle_price) : undefined,
-        prevDayMarkPrice: Number(s.prev_day_mark_price),
-        dayVolumeUsd: Number(s.day_volume_usd),
-        // Phoenix funding rates (REST and WS) are already percentages
-        currentFundingRate: Number(s.current_funding_rate),
-        eightHourFundingRate: Number(s.eight_hour_funding_rate),
-        annualizedFundingRate: Number(s.annualized_funding_rate),
-      });
-    }
-    return m;
-  });
+  if (live instanceof Map && live.size) return live;
+  // A restored snapshot JSON-encodes Map as {}, which would throw on .get.
+  const hit = peek('stats-rest');
+  if (hit && !(hit.value instanceof Map)) dropCache('stats-rest');
+  const m = await cached('stats-rest', 8_000, loadStatsRest);
+  if (m instanceof Map) return m;
+  dropCache('stats-rest');
+  return loadStatsRest();
 }
 
 export async function getMarkets(): Promise<MarketRow[]> {
@@ -216,6 +224,9 @@ async function runVolumeJob() {
     vol.marketsLoaded = vol.perSymbolDaily.size;
     vol.ready = vol.marketsLoaded >= vol.marketCount && vol.marketCount > 0;
     if (vol.ready) vol.updatedAt = new Date().toISOString();
+  } catch (e) {
+    console.error('[phoetrix] volume job failed', e instanceof Error ? e.message : e);
+    setTimeout(() => void runVolumeJob(), 30_000).unref?.();
   } finally {
     vol.running = false;
   }
