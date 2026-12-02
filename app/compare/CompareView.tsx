@@ -66,7 +66,7 @@ function ShareRows({ title, rows, pick, tip }: { title: string; rows: VenueMarke
             <span className="rk">#{i + 1}</span>
             <Name id={r.venue} />
             <span className="bar"><i style={{ width: `${Math.max(1, share)}%` }} /></span>
-            <span className="pc">{share.toFixed(1)}%</span>
+            <span className="pc">{share.toFixed(share < 1 ? 2 : 1)}%</span>
             <span className="val">{usd(pick(r))}</span>
             {split ? (
               <div className="sh-split">
