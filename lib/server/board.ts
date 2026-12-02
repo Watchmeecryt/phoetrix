@@ -22,7 +22,7 @@ const SPREAD_MARKETS = 12;
 
 /** Live spread ranks for the busiest markets (needs one order book per venue, so only a few markets). */
 export async function getSpreadRanks(): Promise<SpreadMap> {
-  return cached('board:spreads', 5 * 60_000, async () => {
+  return cached('board:spreads2', 5 * 60_000, async () => {
     const g = await loadGrouped();
     const top = [...g.byCanon.entries()]
       .filter(([sym, list]) => list.some((m) => m.venue === 'phoenix') && new Set(list.map((m) => m.venue)).size >= 4)
@@ -35,7 +35,7 @@ export async function getSpreadRanks(): Promise<SpreadMap> {
         const c = await getCompare(sym);
         const r = rankIn(c.rows.map((x) => ({ venue: x.venue, x: x.book?.spreadBps })), 'phoenix', 'asc');
         if (r) out[sym] = { rank: r.rank, of: r.of, leader: r.leader, bps: r.value };
-      } catch { /* skip this market this round */ }
+      } catch (e) { console.error('[spreads]', sym, e instanceof Error ? e.message : e); }
     }
     if (!Object.keys(out).length) throw new Error('no spreads yet'); // never keep an empty result
     return out;
@@ -45,7 +45,7 @@ export async function getSpreadRanks(): Promise<SpreadMap> {
 export async function getWins(): Promise<WinsPayload> {
   return cached('board:wins', 60_000, async () => {
     const g = await loadGrouped();
-    const spreads = peek<SpreadMap>('board:spreads')?.value ?? {};
+    const spreads = peek<SpreadMap>('board:spreads2')?.value ?? {};
     void getSpreadRanks().catch(() => {});
     const rows: WinRow[] = [];
     const byMetric: Record<WinMetric, number> = { fundLong: 0, fundShort: 0, spread: 0, oi: 0, volume: 0 };
