@@ -5,7 +5,7 @@ import { MarketSelect } from '@/components/MarketSelect';
 import { Panel } from '@/components/ui';
 import { LocalTime } from '@/components/LocalTime';
 import { useApi } from '@/components/useApi';
-import { ALERT_TYPES, COOLDOWNS, MAX_RULES, RANK_METRICS, type AlertType, type PublicConfig, type PublicRule, type RankMetric } from '@/lib/alertTypes';
+import { ALERT_GROUPS, ALERT_TYPES, COOLDOWNS, MAX_RULES, RANK_METRICS, type AlertType, type PublicConfig, type PublicRule, type RankMetric } from '@/lib/alertTypes';
 import type { MarketRow } from '@/lib/types';
 
 const LS = 'phoetrix-alert-setup';
@@ -27,6 +27,12 @@ function describe(d: { type: AlertType; symbol: string; threshold?: string | num
     case 'discount': return `Tell me when Phoenix has the lowest ${s} price and it is ${d.threshold || '…'} bps or more below the next venue.`;
     case 'bestLong': return `Tell me when Phoenix has the cheapest funding for longs on ${s}.`;
     case 'bestShort': return `Tell me when Phoenix has the best funding for shorts on ${s}.`;
+    case 'move': return `Tell me when the ${s} price on Phoenix moves more than ${d.threshold || '…'}% in one hour, up or down.`;
+    case 'flip': return `Tell me when Phoenix funding on ${s} changes sign.`;
+    case 'oiJump': return `Tell me when open interest on ${s} grows by more than ${d.threshold || '…'}% in one hour.`;
+    case 'liq': return `Tell me when more than $${Number(d.threshold || 0).toLocaleString('en-US') || '…'} is liquidated on ${s} within one hour.`;
+    case 'whale': return `Tell me when a single ${s} fill is bigger than $${Number(d.threshold || 0).toLocaleString('en-US') || '…'}.`;
+    case 'oiCap': return `Tell me when open interest on ${s} is above ${d.threshold || '…'}% of Phoenix’s cap.`;
     case 'rank1': return `Tell me when Phoenix becomes #1 for ${RANK_METRICS.find((m) => m.id === d.metric)?.label.toLowerCase()} on ${s}.`;
   }
 }
@@ -101,7 +107,7 @@ export function AlertsView() {
   useEffect(() => { if (step === 3 && !drafts.length && ready) setDrafts([newDraft()]); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [step, ready]);
 
   const patch = (id: string, p: Partial<Draft>) => setDrafts((d) => d.map((x) => (x.id === id ? { ...x, ...p } : x)));
-  const payload = (active: boolean) => ({ ...creds, active, rules: drafts.map((d) => ({ id: d.id, type: d.type, symbol: d.symbol, cooldownMin: d.cooldownMin, ...(d.type === 'gap' || d.type === 'discount' ? { threshold: Number(d.threshold) } : {}), ...(d.type === 'rank1' ? { metric: d.metric } : {}) })) });
+  const payload = (active: boolean) => ({ ...creds, active, rules: drafts.map((d) => ({ id: d.id, type: d.type, symbol: d.symbol, cooldownMin: d.cooldownMin, ...(typeInfo(d.type).unit ? { threshold: Number(d.threshold) } : {}), ...(d.type === 'rank1' ? { metric: d.metric } : {}) })) });
   const save = (active: boolean, then?: () => void) => run('save', async () => {
     const { config } = await call<{ config: PublicConfig }>('save', payload(active));
     load(config); then?.();
@@ -128,7 +134,7 @@ export function AlertsView() {
       <div className="hero">
         <div>
           <h2>Telegram alerts</h2>
-          <p>Get a message in your own Telegram, with a chart and a Trade button, when Phoenix funding, price or rank on a market crosses a level you choose. You bring your own bot, so only you can message you.</p>
+          <p>Get a message in your own Telegram, with a chart and a Trade button, when Phoenix funding, price, open interest, liquidations, big trades or rank on a market cross a level you choose. You bring your own bot, so only you can message you.</p>
         </div>
         <button type="button" className="btn" aria-expanded={how} onClick={() => setHow((h) => !h)}>{how ? 'Hide how it works' : 'How it works'}</button>
       </div>
@@ -138,9 +144,10 @@ export function AlertsView() {
           <div className="how">
             <p><b>Your bot, your chat.</b> You make a free Telegram bot with BotFather and paste its token here. Phoetrix uses it only to send you messages. Nobody else’s bot is involved and nothing is sent to anyone but your own chat.</p>
             <p><b>Your token stays on the server.</b> It is stored on the Phoetrix server only, never shown again in the browser, and never written to logs. Delete the setup here at any time and it is erased. You can also revoke it in BotFather with /revoke.</p>
-            <p><b>Five kinds of alert.</b> Funding gap above a level · Phoenix has the lowest price by at least some basis points · Phoenix has the best funding for longs · for shorts · Phoenix becomes #1 for spread, open interest or volume. Pick any mix on any Phoenix market, up to {MAX_RULES}.</p>
+            <p><b>Eleven kinds of alert, in two groups.</b> Phoenix against other venues: funding gap above a level · Phoenix has the lowest price by some basis points · best funding for longs · best funding for shorts · Phoenix becomes #1 for spread, open interest or volume. Phoenix market activity: big price move in one hour · funding flip (the sign changes) · open interest jump in one hour · liquidation spike in one hour · whale trade (a single fill above a size) · near the open-interest cap. Pick any mix on any Phoenix market, up to {MAX_RULES}.</p>
+            <p><b>Where the numbers come from.</b> Price moves compare with the price an hour ago. Open interest jumps compare with Phoetrix’s own readings, taken every couple of minutes, so a new deployment needs most of an hour of readings before it can alert. Liquidations and whale fills come from Phoenix’s public trade feed. Whale trades only look at fills that happen after you switch the alert on.</p>
             <p><b>What you get.</b> A formatted message, a chart image of the venues side by side, a “Trade on Phoenix” button that opens that market, and a “View on Phoetrix” button.</p>
-            <p><b>Checks and cooldown.</b> Alerts are checked every couple of minutes. After one fires, that alert waits for its cooldown (you choose from 15 minutes to 24 hours) before it can fire again. “Becomes best” and “becomes #1” alerts fire once when Phoenix gets there, and again only after it has lost the spot and won it back.</p>
+            <p><b>Checks and cooldown.</b> Alerts are checked every couple of minutes. After one fires, that alert waits for its cooldown (you choose from 15 minutes to 24 hours) before it can fire again. “Becomes best”, “becomes #1” and “near the cap” alerts fire once when the condition starts, and again only after it has stopped and started again. A funding flip fires each time the sign changes.</p>
             <p><b>Not advice.</b> Data comes from each venue’s public API, before fees. Rates and prices move quickly.</p>
           </div>
         </Panel>
@@ -194,7 +201,7 @@ export function AlertsView() {
                 <div key={d.id} className="al-rule">
                   <div className="al-rule-h"><b>Alert {i + 1}</b><span className="sp" /><button type="button" className="btn" onClick={() => setDrafts((x) => x.filter((y) => y.id !== d.id))} aria-label={`Remove alert ${i + 1}`}>Remove</button></div>
                   <div className="al-grid">
-                    <label>Type<select className="input" value={d.type} onChange={(e) => { const t = e.target.value as AlertType; patch(d.id, { type: t, threshold: String(typeInfo(t).def ?? '') }); }}>{ALERT_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
+                    <label>Type<select className="input" value={d.type} onChange={(e) => { const t = e.target.value as AlertType; patch(d.id, { type: t, threshold: String(typeInfo(t).def ?? '') }); }}>{(Object.keys(ALERT_GROUPS) as (keyof typeof ALERT_GROUPS)[]).map((g) => <optgroup key={g} label={ALERT_GROUPS[g]}>{ALERT_TYPES.filter((t) => t.group === g).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</optgroup>)}</select></label>
                     <div className="al-field"><span>Market</span><MarketSelect markets={options} value={d.symbol} onChange={(s) => patch(d.id, { symbol: s })} label="Alert market" /></div>
                     {info.unit ? <label>Threshold ({info.unit})<input className="input" inputMode="decimal" value={d.threshold} onChange={(e) => patch(d.id, { threshold: e.target.value })} /></label> : null}
                     {d.type === 'rank1' ? <label>Measure<select className="input" value={d.metric} onChange={(e) => patch(d.id, { metric: e.target.value as RankMetric })}>{RANK_METRICS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}</select></label> : null}

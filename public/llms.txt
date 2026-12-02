@@ -12,7 +12,7 @@
 - /compare: Phoenix against other on-chain perp venues and centralized exchanges on a shared market: Phoenix rank for open interest, volume and funding, share bars, funding leaderboard and spread, assets where Phoenix funding differs most, venue cards, order-book depth, fees and every figure, plus a share-card button and an alert shortcut.
 - /wins: Where Phoenix wins. Markets where Phoenix is first or in the top 3 for cheapest funding (longs and shorts), tightest spread, open interest and volume, with category filters.
 - /share: Phoenix market share. Phoenix's share of open interest and volume across the venues, recorded hourly, plus Phoenix's own daily history.
-- /alerts: Telegram alerts. Bring your own bot; get a message with a chart and Trade button for funding gaps, lowest price, best funding, or Phoenix becoming #1.
+- /alerts: Telegram alerts. Bring your own bot; get a message with a chart and Trade button for funding gaps, lowest price, best funding, Phoenix becoming #1, big price moves, funding flips, open interest jumps, liquidation spikes, whale trades, and nearing the open-interest cap.
 - /api-docs: API documentation with examples.
 - /live: Live trade tape.
 - /traders: Activity, profitability, leverage by side, leaders, biggest books, full leaderboard.

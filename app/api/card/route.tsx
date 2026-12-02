@@ -1,6 +1,9 @@
 import { ImageResponse } from 'next/og';
 import { readFileSync } from 'node:fs';
 import { getCompare } from '@/lib/server/compare';
+import { getCandles, getFundingHistory, getMarkets } from '@/lib/server/phoenix';
+import { fillsSince, liqWindow } from '@/lib/server/liqs';
+import { samples } from '@/lib/server/alertData';
 import { rankIn } from '@/lib/rank';
 import { VENUE_BY_ID } from '@/lib/venues';
 import type { ComparePayload, VenueMarket } from '@/lib/compareTypes';
@@ -132,11 +135,127 @@ function alertCard(c: ComparePayload, type: string, metric: string, t: string) {
   return barsCard(title, 'Yearly funding rate by venue', f, note);
 }
 
+
+/* ---------------- Charts for the market-activity alerts ---------------- */
+const GREEN = '#22c55e', RED = '#ef4444';
+const hhmm = (t: number) => new Date(t).toISOString().slice(11, 16);
+
+function Headline({ big, small, color }: { big: string; small: string; color?: string }) {
+  return (
+    <div style={{ display: 'flex', alignItems: 'baseline' }}>
+      <div style={{ display: 'flex', fontSize: 64, fontWeight: 800, color: color ?? ORANGE }}>{big}</div>
+      <div style={{ display: 'flex', fontSize: 26, color: '#9a9aa3', marginLeft: 16 }}>{small}</div>
+    </div>
+  );
+}
+
+function lineCard(title: string, sub: string, pts: { t: number; v: number }[], head: { big: string; small: string; color?: string }, note: string) {
+  const w = 1100, h = 300;
+  const vs = pts.map((p) => p.v);
+  const lo = Math.min(...vs), hi = Math.max(...vs);
+  const pad = (hi - lo) * 0.12 || Math.abs(hi) * 0.01 || 1;
+  const y = (v: number) => h - 10 - ((v - (lo - pad)) / (hi - lo + 2 * pad)) * (h - 20);
+  const x = (i: number) => 6 + (i / Math.max(1, pts.length - 1)) * (w - 12);
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p.v).toFixed(1)}`).join(' ');
+  const area = `${d} L${x(pts.length - 1).toFixed(1)} ${h} L${x(0).toFixed(1)} ${h} Z`;
+  return (
+    <Frame title={title} sub={sub}>
+      <Headline {...head} />
+      <div style={{ display: 'flex', flex: 1, marginTop: 8, background: '#15151a', border: '2px solid #2a2a31', borderRadius: 14, padding: 14, overflow: 'hidden' }}>
+        <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
+          <path d={area} fill="rgba(255,122,0,0.14)" />
+          <path d={d} fill="none" stroke={ORANGE} strokeWidth={4} />
+        </svg>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 20, color: '#9a9aa3', marginTop: 6 }}>
+        <div style={{ display: 'flex' }}>{hhmm(pts[0].t)} UTC</div>
+        <div style={{ display: 'flex' }}>{note}</div>
+        <div style={{ display: 'flex' }}>{hhmm(pts[pts.length - 1].t)} UTC</div>
+      </div>
+    </Frame>
+  );
+}
+
+function colsCard(title: string, sub: string, cols: { label: string; value: number; color: string }[], head: { big: string; small: string; color?: string }, note: string) {
+  const max = Math.max(...cols.map((c) => Math.abs(c.value)), 1e-9);
+  return (
+    <Frame title={title} sub={sub}>
+      <Headline {...head} />
+      <div style={{ display: 'flex', flex: 1, alignItems: 'flex-end', marginTop: 8, background: '#15151a', border: '2px solid #2a2a31', borderRadius: 14, padding: '18px 18px 8px', overflow: 'hidden' }}>
+        {cols.map((c, i) => (
+          <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-end', flex: 1, height: '100%', marginRight: i === cols.length - 1 ? 0 : 8 }}>
+            <div style={{ display: 'flex', width: '100%', height: Math.max(4, (Math.abs(c.value) / max) * 185), background: c.color, borderRadius: 4 }} />
+            <div style={{ display: 'flex', fontSize: 17, color: '#9a9aa3', marginTop: 6 }}>{c.label}</div>
+          </div>
+        ))}
+      </div>
+      <div style={{ display: 'flex', fontSize: 22, color: '#9a9aa3', marginTop: 6 }}>{note}</div>
+    </Frame>
+  );
+}
+
+async function marketCard(symbol: string, type: string, t: string) {
+  const m = (await getMarkets()).find((x) => x.symbol === symbol);
+  if (!m) throw new Error('unknown market');
+  const now = Date.now();
+  const th = Number(t) || 0;
+  if (type === 'move') {
+    const cs = (await getCandles(symbol, '5m', 40)).map((c) => ({ t: c.t < 1e12 ? c.t * 1000 : c.t, v: c.m > 0 ? c.m : c.c })).filter((c) => c.t >= now - 70 * 60_000);
+    if (cs.length < 3) throw new Error('no candles');
+    const pts = [...cs, { t: now, v: m.mark }];
+    const pct = ((m.mark - pts[0].v) / pts[0].v) * 100;
+    return lineCard(`Price · ${symbol}`, 'Last hour', pts, { big: yr(pct), small: `${px(pts[0].v)} → ${px(m.mark)}`, color: pct >= 0 ? GREEN : RED }, th ? `Your alert: more than ${th}% in 1 hour` : 'Price on Phoenix');
+  }
+  if (type === 'oiJump') {
+    const pts = samples(symbol).map((s) => ({ t: s.t, v: s.oi })).filter((s) => s.t >= now - 75 * 60_000);
+    if (pts.length < 2) throw new Error('no samples');
+    const pct = ((pts[pts.length - 1].v - pts[0].v) / pts[0].v) * 100;
+    return lineCard(`Open interest · ${symbol}`, `Last ${Math.round((pts[pts.length - 1].t - pts[0].t) / 60_000)} minutes`, pts, { big: yr(pct), small: `${usd(pts[0].v)} → ${usd(pts[pts.length - 1].v)}`, color: pct >= 0 ? GREEN : RED }, th ? `Your alert: more than ${th}% in 1 hour` : 'Open interest on Phoenix');
+  }
+  if (type === 'flip') {
+    const f = (await getFundingHistory(symbol)).slice(-24);
+    if (f.length < 2) throw new Error('no funding');
+    const pos = m.fundingHourly >= 0;
+    return colsCard(`Funding · ${symbol}`, 'Hourly rate, last 24 hours', f.map((p, i) => ({ label: i % 6 === 0 ? hhmm(p.t) : '', value: p.rate, color: p.rate >= 0 ? GREEN : RED })), { big: pos ? 'Positive' : 'Negative', small: `${m.fundingHourly >= 0 ? '+' : ''}${m.fundingHourly.toFixed(4)}% an hour`, color: pos ? GREEN : RED }, pos ? 'Green: longs pay shorts. Red: shorts pay longs.' : 'Red: shorts pay longs. Green: longs pay shorts.');
+  }
+  if (type === 'liq') {
+    const w = liqWindow(symbol, 60 * 60_000);
+    const b = Array.from({ length: 6 }, (_, i) => ({ label: `${(6 - i) * 10}m`, value: 0, color: RED }));
+    for (const f of w.list) { const k = 5 - Math.min(5, Math.floor((now - Date.parse(f.time)) / 600_000)); b[k].value += f.notional; }
+    return colsCard(`Liquidations · ${symbol}`, 'Last hour, per 10 minutes', b.map((c, i) => ({ ...c, label: i === 5 ? 'now' : `-${(5 - i) * 10}m` })), { big: usd(w.value), small: `${w.count} fill${w.count === 1 ? '' : 's'} · longs ${usd(w.longs)} · shorts ${usd(w.shorts)}` }, th ? `Your alert: more than ${usd(th)} in 1 hour` : 'Liquidated on Phoenix');
+  }
+  if (type === 'whale') {
+    const fs = fillsSince(symbol, now - 60 * 60_000).slice(0, 10).sort((a, b) => a.t - b.t);
+    if (!fs.length) throw new Error('no fills');
+    const big = Math.max(...fs.map((f) => f.n));
+    return colsCard(`Biggest fills · ${symbol}`, 'Last hour', fs.map((f) => ({ label: hhmm(f.t), value: f.n, color: f.n === big ? ORANGE : f.b ? GREEN : RED })), { big: usd(big), small: 'largest single fill' }, th ? `Your alert: a fill above ${usd(th)}. Green buys, red sells.` : 'Green buys, red sells.');
+  }
+  // oiCap
+  const util = m.util ?? 0;
+  return (
+    <Frame title={`Open-interest cap · ${symbol}`} sub="Phoenix limit per market">
+      <Headline big={`${util.toFixed(1)}%`} small={`${usd(m.oiUsd)} of ${m.oiCapUsd ? usd(m.oiCapUsd) : '—'}`} color={util >= 90 ? RED : ORANGE} />
+      <div style={{ display: 'flex', flex: 1, flexDirection: 'column', justifyContent: 'center' }}>
+        <div style={{ display: 'flex', height: 64, background: '#1b1b21', borderRadius: 12, border: '2px solid #2a2a31' }}>
+          <div style={{ display: 'flex', width: `${Math.min(100, util)}%`, height: 60, borderRadius: 10, background: util >= 90 ? RED : ORANGE }} />
+        </div>
+        <div style={{ display: 'flex', fontSize: 22, color: '#9a9aa3', marginTop: 14 }}>{th ? `Your alert: above ${th}% of the cap.` : 'Share of the cap in use.'}</div>
+      </div>
+    </Frame>
+  );
+}
+
 export async function GET(req: Request) {
   const u = new URL(req.url);
   const symbol = (u.searchParams.get('symbol') || 'BTC').slice(0, 24);
   const kind = u.searchParams.get('kind') || 'compare';
   try {
+    const type = u.searchParams.get('type') || '';
+    if (kind === 'alert' && ['move', 'flip', 'oiJump', 'liq', 'whale', 'oiCap'].includes(type)) {
+      const el = await marketCard(symbol, type, (u.searchParams.get('t') || '').slice(0, 12));
+      const buf = await new ImageResponse(el, { width: W, height: H }).arrayBuffer();
+      return new Response(buf, { headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=60, s-maxage=60' } });
+    }
     const c = await getCompare(symbol);
     const el = kind === 'alert' ? alertCard(c, u.searchParams.get('type') || 'gap', u.searchParams.get('metric') || '', (u.searchParams.get('t') || '').slice(0, 8)) : ranksCard(c, kind);
     const img = new ImageResponse(el, { width: W, height: H });

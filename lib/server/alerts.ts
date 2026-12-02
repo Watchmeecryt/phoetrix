@@ -1,17 +1,19 @@
 import 'server-only';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { getCompare } from './compare';
-import { getMarkets } from './phoenix';
+import { getCandles, getMarkets } from './phoenix';
+import { fillsSince, liqWindow } from './liqs';
+import { oiHour } from './alertData';
 import { readJson, writeJson } from './store';
 import { rankIn } from '@/lib/rank';
 import { VENUE_BY_ID } from '@/lib/venues';
 import type { ComparePayload } from '@/lib/compareTypes';
-import { MAX_RULES, type AlertType, type PublicConfig, type RankMetric } from '@/lib/alertTypes';
+import { ALERT_TYPES, MAX_RULES, type AlertType, type PublicConfig, type RankMetric } from '@/lib/alertTypes';
 
 /* Bring-your-own-bot Telegram alerts. Each person pastes their own bot token; it is kept only in a
  * file on the server volume (mode 0600), is never sent back to the browser and is never logged. */
 
-type Rule = { id: string; type: AlertType; symbol: string; threshold?: number; metric?: RankMetric; cooldownMin: number; lastSentAt?: number; wasTrue?: boolean };
+type Rule = { id: string; type: AlertType; symbol: string; threshold?: number; metric?: RankMetric; cooldownMin: number; lastSentAt?: number; wasTrue?: boolean; sign?: number; cursor?: number };
 type Config = {
   id: string; keyHash: string; token: string; botId: number; bot: { username: string; name: string };
   chatId?: string; chatName?: string; offset?: number; active: boolean; rules: Rule[]; createdAt: number; updatedAt: number; lastError?: string;
@@ -127,15 +129,17 @@ export async function saveRules(id: string, key: string, input: { active: boolea
   const c = find(id, key);
   if (!Array.isArray(input.rules) || input.rules.length > MAX_RULES) throw new AlertError(`Choose up to ${MAX_RULES} alerts.`);
   const markets = new Set((await getMarkets()).map((m) => m.symbol));
-  const types: AlertType[] = ['gap', 'discount', 'bestLong', 'bestShort', 'rank1'];
+  const types: AlertType[] = ALERT_TYPES.map((t) => t.id);
   const rules: Rule[] = input.rules.map((raw) => {
     const r = raw as Partial<Rule>;
     if (!r.type || !types.includes(r.type)) throw new AlertError('Unknown alert type.');
     if (!r.symbol || !markets.has(r.symbol)) throw new AlertError(`${String(r.symbol).slice(0, 12)} is not a Phoenix market.`);
     const rule: Rule = { id: /^[a-f0-9]{8}$/.test(String(r.id)) ? String(r.id) : randomBytes(4).toString('hex'), type: r.type, symbol: r.symbol, cooldownMin: [15, 60, 360, 1440].includes(Number(r.cooldownMin)) ? Number(r.cooldownMin) : 360 };
-    if (r.type === 'gap' || r.type === 'discount') {
+    const info = ALERT_TYPES.find((x) => x.id === r.type)!;
+    if (info.unit) {
       const t = Number(r.threshold);
-      if (!(t >= 0.1 && t <= 1000)) throw new AlertError('Enter a threshold between 0.1 and 1000.');
+      const lo = Math.min(info.min ?? 0.1, 0.1), hi = info.max ?? 1000;
+      if (!(t >= lo && t <= hi)) throw new AlertError(`${info.label}: enter a number between ${lo} and ${hi.toLocaleString('en-US')}.`);
       rule.threshold = t;
     }
     if (r.type === 'rank1') {
@@ -143,7 +147,7 @@ export async function saveRules(id: string, key: string, input: { active: boolea
       rule.metric = r.metric;
     }
     const old = c.rules.find((x) => x.id === rule.id);
-    if (old && old.type === rule.type && old.symbol === rule.symbol) { rule.lastSentAt = old.lastSentAt; rule.wasTrue = old.wasTrue; }
+    if (old && old.type === rule.type && old.symbol === rule.symbol) { rule.lastSentAt = old.lastSentAt; rule.wasTrue = old.wasTrue; rule.sign = old.sign; rule.cursor = old.cursor; }
     return rule;
   });
   if (input.active && !c.chatId) throw new AlertError('Connect your chat first.');
@@ -213,6 +217,68 @@ export function evaluate(r: Pick<Rule, 'type' | 'symbol' | 'threshold' | 'metric
   return null;
 }
 
+/* ---- Phoenix market activity alerts: price move, funding flip, open-interest jump, liquidations, whale trade, OI cap ---- */
+const MARKET_TYPES = new Set<AlertType>(['move', 'flip', 'oiJump', 'liq', 'whale', 'oiCap']);
+type MarketEval = Eval & { next?: Partial<Rule> };
+const sg = (n: number) => `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
+const hm = (t: number) => new Date(t).toISOString().slice(11, 16) + ' UTC';
+
+async function evalMarket(r: Rule, test: boolean): Promise<MarketEval | null> {
+  const m = (await getMarkets()).find((x) => x.symbol === r.symbol);
+  if (!m || !(m.mark > 0)) return null;
+  const sym = esc(r.symbol);
+  const th = r.threshold ?? 0;
+  const tail = '\n\n<i>Public Phoenix data. Not financial advice.</i>';
+  if (r.type === 'move') {
+    const cs = await getCandles(r.symbol, '5m', 40);
+    const target = Date.now() - 60 * 60_000;
+    const old = [...cs].filter((c) => c.t * (c.t < 1e12 ? 1000 : 1) <= target).pop();
+    if (!old || !(old.m > 0)) return null;
+    const pct = ((m.mark - old.m) / old.m) * 100;
+    return { level: Math.abs(pct) >= th, edge: false, text:
+      `${pct >= 0 ? '🚀' : '📉'} <b>Big price move · ${sym}</b>\nPrice <b>${sg(pct)}</b> in the last hour: ${px(old.m)} → <b>${px(m.mark)}</b>.\nYour alert: more than ${th}% in 1 hour.${tail}` };
+  }
+  if (r.type === 'flip') {
+    const f = m.fundingHourly;
+    if (!Number.isFinite(f) || f === 0) return null;
+    const sign = f > 0 ? 1 : -1;
+    const was = r.sign;
+    const from = sign > 0 ? 'negative' : 'positive';
+    const text = `🔄 <b>Funding flip · ${sym}</b>\nFunding turned <b>${sign > 0 ? 'positive' : 'negative'}</b> (was ${from}). It is now <b>${f >= 0 ? '+' : ''}${f.toFixed(4)}%</b> an hour, ${sg(m.fundingApr)} a year.\n${sign > 0 ? 'Longs now pay shorts.' : 'Shorts now pay longs.'}${tail}`;
+    return { level: !!was && was !== sign, edge: false, text, next: { sign } };
+  }
+  if (r.type === 'oiJump') {
+    const h = oiHour(r.symbol);
+    if (!h) {
+      if (test) throw new AlertError('Phoetrix is still collecting open-interest readings for this market. Try again in a few minutes.');
+      return null;
+    }
+    // Wait for most of an hour of history before alerting, so a short window cannot look like a jump.
+    return { level: h.pct >= th && h.minutes >= 45, edge: false, text:
+      `📊 <b>Open interest jump · ${sym}</b>\nOpen interest <b>${sg(h.pct)}</b> in ${h.minutes >= 55 ? 'the last hour' : `${h.minutes} minutes`}: ${usdC(h.from.oi)} → <b>${usdC(h.now.oi)}</b>.\nYour alert: more than ${th}% in 1 hour.${tail}` };
+  }
+  if (r.type === 'liq') {
+    const w = liqWindow(r.symbol, 60 * 60_000);
+    if (!w.ready && !test) return null;
+    return { level: w.value >= th, edge: false, text:
+      `💥 <b>Liquidation spike · ${sym}</b>\n<b>${usdC(w.value)}</b> liquidated in the last hour across ${w.count} fill${w.count === 1 ? '' : 's'}.\nLongs closed: ${usdC(w.longs)} · shorts closed: ${usdC(w.shorts)}.\nYour alert: more than ${usdC(th)} in 1 hour.${tail}` };
+  }
+  if (r.type === 'whale') {
+    const since = test ? Date.now() - 60 * 60_000 : r.cursor ?? Date.now();
+    const big = fillsSince(r.symbol, since, test ? 0 : th)[0];
+    const next = { cursor: Date.now() };
+    if (!big) return test ? null : { level: false, edge: false, text: '', next };
+    return { level: big.n >= th, edge: false, next, text:
+      `🐋 <b>Whale trade · ${sym}</b>\nA single <b>${big.b ? 'buy' : 'sell'}</b> fill of <b>${usdC(big.n)}</b> at ${hm(big.t)}.\nYour alert: a fill above ${usdC(th)}.${tail}` };
+  }
+  if (r.type === 'oiCap') {
+    if (m.util == null || !m.oiCapUsd) return null;
+    return { level: m.util >= th, edge: true, text:
+      `🚧 <b>Near the open-interest cap · ${sym}</b>\nOpen interest is <b>${m.util.toFixed(1)}%</b> of Phoenix’s cap: ${usdC(m.oiUsd)} of ${usdC(m.oiCapUsd)}.\nPhoenix limits open interest on each market, so room for new positions is running out.\nYour alert: above ${th}% of the cap.${tail}` };
+  }
+  return null;
+}
+
 function keyboard(symbol: string) {
   const row = [{ text: 'Trade on Phoenix', url: tradeUrl(symbol) }];
   const site = SITE();
@@ -251,9 +317,8 @@ export async function sendTest(id: string, key: string, ruleId?: string) {
   const c = find(id, key);
   if (!c.chatId) throw new AlertError('Connect your chat first.');
   const rule = c.rules.find((x) => x.id === ruleId) ?? c.rules[0] ?? { type: 'gap' as AlertType, symbol: 'BTC', threshold: 5 };
-  const cmp = await getCompare(rule.symbol);
-  const ev = evaluate(rule, cmp);
-  if (!ev) throw new AlertError('There is not enough data on that market right now.');
+  const ev = MARKET_TYPES.has(rule.type) ? await evalMarket(rule as Rule, true) : evaluate(rule, await getCompare(rule.symbol));
+  if (!ev || !ev.text) throw new AlertError('There is not enough data on that market right now.');
   await deliver(c, rule, `🧪 <b>Test alert</b> (this is what a real one looks like)\n\n${ev.text}`);
 }
 
@@ -268,10 +333,17 @@ export async function checkAlerts() {
     let dirty = false;
     for (const c of cfgs) {
       for (const r of c.rules) {
-        let cmp = cache.get(r.symbol);
-        if (cmp === undefined) { cmp = await getCompare(r.symbol).catch(() => null); cache.set(r.symbol, cmp); }
-        if (!cmp) continue;
-        const ev = evaluate(r, cmp);
+        let ev: MarketEval | null;
+        if (MARKET_TYPES.has(r.type)) {
+          ev = await evalMarket(r, false).catch(() => null);
+          if (ev?.next) { Object.assign(r, ev.next); dirty = true; }
+          if (ev && !r.sign && r.type === 'flip') continue;
+        } else {
+          let cmp = cache.get(r.symbol);
+          if (cmp === undefined) { cmp = await getCompare(r.symbol).catch(() => null); cache.set(r.symbol, cmp); }
+          if (!cmp) continue;
+          ev = evaluate(r, cmp);
+        }
         if (!ev) continue;
         if (ev.edge && !ev.level && r.wasTrue) { r.wasTrue = false; dirty = true; }
         if (!ev.level) continue;

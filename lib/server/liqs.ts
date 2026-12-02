@@ -160,3 +160,19 @@ export function getFlows() {
     byMarket: [...by.values()].sort((a, b) => b.buy + b.sell - (a.buy + a.sell)).slice(0, 30),
   };
 }
+
+/** Liquidations on one market inside the last `ms` milliseconds (for alerts and their charts). */
+export function liqWindow(symbol: string, ms: number) {
+  startLiqJob();
+  const cut = Date.now() - ms;
+  const list = L.list.filter((f) => f.symbol === symbol && Date.parse(f.time) >= cut);
+  let longs = 0, shorts = 0;
+  for (const f of list) { if (f.side === 'sell') longs += f.notional; else shorts += f.notional; }
+  return { ready: !!L.backfilledAt, value: longs + shorts, count: list.length, longs, shorts, list };
+}
+
+/** Fills on one market since a time, biggest first. `minN` keeps only fills of at least that many dollars. */
+export function fillsSince(symbol: string, sinceT: number, minN = 0) {
+  startLiqJob();
+  return L.all.filter((f) => f.s === symbol && f.t > sinceT && f.n >= minN).sort((a, b) => b.n - a.n);
+}

@@ -95,6 +95,8 @@ Open interest is converted to US dollars; funding is annualised from each venue'
 
 Every market where Phoenix is first, or second or third, against the other venues. Five measures per market: **cheapest funding for longs**, **best funding for shorts**, **tightest spread**, **open interest** and **volume**. Slim full-width rows with a rank badge per measure (orange when Phoenix is #1, outlined for #2 and #3, hover to see who leads), a Trade link to the market on Phoenix, category filters (Crypto, Stocks, ETFs, Commodities, FX), a measure filter, a "#1 only / Top 3" switch and 8 rows per page. Funding is annualised so venues with hourly and 8-hourly rates compare fairly. Spread needs a live order book from every venue, so it is measured on the 12 busiest markets and refreshed every few minutes; other markets show a dash. A "How to read this" panel explains every rank.
 
+![Where Phoenix wins: markets where Phoenix ranks first or near the top, with category and measure filters](docs/wins.png)
+
 ### 📉 Phoenix market share (`/share`)
 
 Phoenix's share of open interest and volume across the 13 compare venues, with a point recorded about every hour, for all markets together and for the five busiest shared markets. The chart starts the moment recording starts and says **"collecting since …"**; nothing earlier is made up. Below it, a clearly labelled **Phoenix-only** chart shows Phoenix's own real daily volume and open interest from its public exchange stats (not a share). History is stored in `CACHE_DIR`, so it survives redeploys. Times are shown in your timezone.
@@ -103,14 +105,25 @@ Phoenix's share of open interest and volume across the 13 compare venues, with a
 
 A **Share card** button on the compare page and on every market page opens a branded 1200×675 PNG (Phoetrix logo, the market, Phoenix's rank for open interest, volume and funding, price, funding, spread and fee). Download it, copy it to the clipboard, or open a ready-made X post. The same image is available at `/api/card?symbol=BTC`.
 
+![A Phoetrix share card for the ANT market: Phoenix's rank for open interest, volume and funding](docs/share-card.png)
+
 ### 🔔 Telegram alerts (`/alerts`)
 
-Bring your own bot: a guided four-step setup. (1) Create a bot with @BotFather and paste its token; (2) message your bot and Phoetrix detects your chat on its own; (3) choose alerts per market; (4) switch them on. Five kinds of alert, any mix on any Phoenix market (up to 10):
+Bring your own bot: a guided four-step setup. (1) Create a bot with @BotFather and paste its token; (2) message your bot and Phoetrix detects your chat on its own; (3) choose alerts per market; (4) switch them on. Eleven kinds of alert in two groups, any mix on any Phoenix market (up to 10). **Phoenix against other venues:**
 
 - **Funding gap** above a level you set (% a year) between Phoenix and any other venue.
 - **Cheapest price**: Phoenix has the lowest price of all venues, by at least a number of basis points.
 - **Best funding for longs** and **best funding for shorts**: Phoenix becomes #1.
 - **Phoenix becomes #1** for spread, open interest or volume.
+
+**Phoenix market activity:**
+
+- **Big price move**: the price moves more than X% in one hour, up or down (compared with the price an hour ago, from Phoenix candles).
+- **Funding flip**: Phoenix funding changes sign (fires each time it flips).
+- **Open interest jump**: open interest grows by more than X% in one hour. This compares with Phoetrix's own readings taken every couple of minutes (kept on the volume), so it needs about 45 minutes of readings before it can alert after a fresh start.
+- **Liquidation spike**: more than $X liquidated on the market in one hour (Phoenix's public trade feed).
+- **Whale trade**: a single fill above $X. Only fills after you switch the alert on count.
+- **Near the open-interest cap**: open interest above X% of Phoenix's cap for that market (fires once when it crosses).
 
 Each alert is a formatted message with a **chart image** (venues side by side, Phoenix in orange), a **Trade on Phoenix** button that opens that market, and a **View on Phoetrix** button. Every alert has its own cooldown (15 minutes to 24 hours); "becomes best" alerts fire once when Phoenix gets there. A "How it works" button on the page explains it all.
 
@@ -126,6 +139,8 @@ curl -s "$PHOETRIX_URL/api/v1/compare?symbol=SOL"
 curl -s "$PHOETRIX_URL/api/v1/wins?category=Stocks&metric=fundLong&top=1&limit=10"
 curl -s "$PHOETRIX_URL/api/v1/share-history?symbol=BTC"
 ```
+
+![The API page: quick start, every endpoint with parameters, and copyable curl examples](docs/api-docs.png)
 
 ### 💰 Fees & TVL (`/fees`)
 

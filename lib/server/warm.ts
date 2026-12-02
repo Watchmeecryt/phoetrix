@@ -6,6 +6,7 @@ import { getCompare } from './compare';
 import { getSpreadRanks } from './board';
 import { snapshotShare } from './shareHistory';
 import { checkAlerts } from './alerts';
+import { sampleMarkets } from './alertData';
 import { getAnalytics, getExchangeStats, getGlobal, getLlama, getMarketVolumes, getTraderStats } from './extra';
 
 const CANDLE_LIMIT = { '1h': 168, '15m': 192, '1d': 120 } as const;
@@ -60,6 +61,7 @@ export function startWarm() {
   every(5 * 60_000, 25_000, () => snapshotShare());
   every(10 * 60_000, 45_000, () => getSpreadRanks(), 3);
   // Telegram alerts: evaluate every active rule.
+  every(2 * 60_000, 20_000, () => sampleMarkets());
   every(2 * 60_000, 60_000, () => checkAlerts());
   every(5 * 60_000, 4_000, () => Promise.allSettled([getLlama(), getGlobal(), getTraderStats()]));
   // Candles (price, volume, trade-vs-mark premium): the 30 busiest markets every 5 min,
