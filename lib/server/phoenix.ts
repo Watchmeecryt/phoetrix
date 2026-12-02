@@ -372,7 +372,14 @@ export async function getTrader(address: string, resolution = '1d') {
         if ((e as { status?: number }).status === 404) return null;
         throw e;
       }),
-      safe(phoenixGet<{ timestamp: number; cumulativePnl: number; unrealizedPnl: number }[]>(`/v1/users/${address}/pnl?resolution=${res}&limit=${PNL_LIMIT[res]}`)),
+      (async () => {
+        const url = `/v1/users/${address}/pnl?resolution=${res}&limit=${PNL_LIMIT[res]}`;
+        type P = { timestamp: number; cumulativePnl: number; unrealizedPnl: number }[];
+        for (let i = 0; i < 3; i++) {
+          try { return await phoenixGet<P>(url); } catch { await new Promise((r) => setTimeout(r, 700 * (i + 1))); }
+        }
+        return null;
+      })(),
       safe(phoenixGet<{ data: Record<string, string | number | null>[] }>(`/v1/users/${address}/trades_v2?traderPdaIndex=0&limit=60`)),
       safe(phoenixGet<{ events: Record<string, string>[] }>(`/v1/trader/${address}/funding-history?limit=60`)),
       safe(phoenixGet<{ data: Record<string, unknown>[] }>(`/v1/users/${address}/liquidation-history?limit=50`)),
