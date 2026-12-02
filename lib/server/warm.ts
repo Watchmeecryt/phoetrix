@@ -3,6 +3,9 @@
 import { runBg, type BgPrio } from './cache';
 import { backfillFunding, getCandles, getCatalog, getFundingBoard, getFundingHistory, getMarkets, getPulse, getTrader, loadLeadersPublic, getLeaderboard } from './phoenix';
 import { getCompare } from './compare';
+import { getSpreadRanks } from './board';
+import { snapshotShare } from './shareHistory';
+import { checkAlerts } from './alerts';
 import { getAnalytics, getExchangeStats, getGlobal, getLlama, getMarketVolumes, getTraderStats } from './extra';
 
 const CANDLE_LIMIT = { '1h': 168, '15m': 192, '1d': 120 } as const;
@@ -53,6 +56,11 @@ export function startWarm() {
     await getAnalytics();
   });
   every(60_000, 12_000, () => getCompare('BTC'));
+  // Phoenix's share of the compare venues, one point about every hour (kept on the volume).
+  every(5 * 60_000, 25_000, () => snapshotShare());
+  every(10 * 60_000, 45_000, () => getSpreadRanks(), 3);
+  // Telegram alerts: evaluate every active rule.
+  every(2 * 60_000, 60_000, () => checkAlerts());
   every(5 * 60_000, 4_000, () => Promise.allSettled([getLlama(), getGlobal(), getTraderStats()]));
   // Candles (price, volume, trade-vs-mark premium): the 30 busiest markets every 5 min,
   // every market every 30 min. Phoenix allows ~2 requests/s, so the budget is shared carefully.
