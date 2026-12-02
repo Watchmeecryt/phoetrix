@@ -196,24 +196,47 @@ async function runVolumeJob() {
   try {
     const markets = await getMarkets();
     vol.marketCount = markets.length;
-    // Fill gaps first so Top 30 / All can grow after a partial snapshot, then refresh the rest.
+    // Catch up missing daily series at a high background tier so Top 30 / All are not
+    // starved by other warm jobs, then refresh hourly closes and already-loaded markets.
     const pending = markets.filter((m) => !vol.perSymbolDaily.has(m.symbol));
-    const order = [...pending, ...markets.filter((m) => vol.perSymbolDaily.has(m.symbol))];
-    let stepped = 0;
-    for (const m of order) {
-      try {
-        const candles = await phoenixBg<{ time: number; volumeQuote?: number }[]>(
-          `/v1/candles/${encodeURIComponent(m.symbol)}?timeframe=1d&limit=500`,
+    const loadOne = async (m: (typeof markets)[number], prio: 1 | 3, hourly: boolean) => {
+      const candles = await phoenixBg<{ time: number; volumeQuote?: number }[]>(
+        `/v1/candles/${encodeURIComponent(m.symbol)}?timeframe=1d&limit=500`,
+        20_000,
+        prio,
+      );
+      const days = new Map<number, number>();
+      for (const c of candles) days.set(c.time, Number(c.volumeQuote ?? 0));
+      vol.perSymbolDaily.set(m.symbol, days);
+      if (hourly) {
+        const hc = await phoenixBg<{ time: number; volumeQuote?: number; close?: number; markClose?: number }[]>(
+          `/v1/candles/${encodeURIComponent(m.symbol)}?timeframe=1h&limit=26`,
+          20_000,
+          prio,
         );
-        const days = new Map<number, number>();
-        for (const c of candles) days.set(c.time, Number(c.volumeQuote ?? 0));
-        vol.perSymbolDaily.set(m.symbol, days);
-        const hc = await phoenixBg<{ time: number; volumeQuote?: number; close?: number; markClose?: number }[]>(`/v1/candles/${encodeURIComponent(m.symbol)}?timeframe=1h&limit=26`);
         const hours = new Map<number, number>();
         for (const c of hc) hours.set(c.time, Number(c.volumeQuote ?? 0));
         vol.closes.set(m.symbol, [...hc].sort((a, b) => a.time - b.time).map((c) => Number(c.markClose ?? c.close ?? 0)).filter((x) => x > 0));
         vol.perSymbolHourly.set(m.symbol, hours);
-        vol.marketsLoaded = vol.perSymbolDaily.size;
+      }
+      vol.marketsLoaded = vol.perSymbolDaily.size;
+    };
+    let stepped = 0;
+    for (const m of pending) {
+      try {
+        await loadOne(m, 1, false);
+        stepped++;
+        if (stepped % 2 === 0) rebuildVolume();
+      } catch {
+        /* skip a market on error; next run retries */
+      }
+    }
+    if (pending.length) rebuildVolume();
+    const order = [...markets.filter((m) => vol.perSymbolDaily.has(m.symbol)), ...markets.filter((m) => !vol.perSymbolDaily.has(m.symbol))];
+    stepped = 0;
+    for (const m of order) {
+      try {
+        await loadOne(m, 3, true);
         stepped++;
         if (stepped % 5 === 0) rebuildVolume();
       } catch {
