@@ -5,10 +5,12 @@ const g = globalThis as unknown as {
   __esCache?: Map<string, Entry>;
   __esInflight?: Map<string, Promise<unknown>>;
   __esBackoff?: { until: number };
+  __esStats?: { requests: number; limited: number; lastRetryAfter: number };
 };
 const store = (g.__esCache ??= new Map());
 const inflight = (g.__esInflight ??= new Map());
 const backoff = (g.__esBackoff ??= { until: 0 });
+export const apiStats = (g.__esStats ??= { requests: 0, limited: 0, lastRetryAfter: 0 });
 
 export const API = (process.env.PHOENIX_API_URL || 'https://perp-api.phoenix.trade').replace(/\/$/, '');
 
@@ -18,6 +20,7 @@ export async function phoenixGet<T>(path: string, timeoutMs = 20000): Promise<T>
   for (let attempt = 0; attempt < 3; attempt++) {
     const wait = backoff.until - Date.now();
     if (wait > 0) await sleep(Math.min(wait, 10000));
+    apiStats.requests++;
     const res = await fetch(API + path, {
       headers: { 'user-agent': 'emberscope/0.1', accept: 'application/json' },
       cache: 'no-store',
@@ -25,6 +28,8 @@ export async function phoenixGet<T>(path: string, timeoutMs = 20000): Promise<T>
     });
     if (res.status === 429) {
       const ra = Number(res.headers.get('retry-after') || '3');
+      apiStats.limited++;
+      apiStats.lastRetryAfter = ra;
       backoff.until = Date.now() + (Number.isFinite(ra) ? ra : 3) * 1000 + Math.random() * 500;
       continue;
     }

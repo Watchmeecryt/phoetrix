@@ -226,7 +226,8 @@ export async function getFundingHistory(symbol: string) {
     const r = await phoenixGet<{ points: { timestamp: number; fundingRate: string }[] }>(
       `/v1/funding/overview/${encodeURIComponent(symbol)}`,
     );
-    return r.points.map((p) => ({ t: p.timestamp * 1000, rate: Number(p.fundingRate) }));
+    // fundingRate here is in basis points per hour (= fundingAmountPerUnit / markPrice × 10,000); convert to %.
+    return r.points.map((p) => ({ t: p.timestamp * 1000, rate: Number(p.fundingRate) / 100 }));
   });
 }
 

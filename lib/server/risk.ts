@@ -52,7 +52,7 @@ export function positionsFromState(state: StateResp, decimals: Map<string, numbe
     const m = s.margin;
     const ec = Number(m?.effectiveCollateral?.ui ?? 0);
     const mp = m?.positions ?? {};
-    const subExposure = Object.values(mp).reduce((a, p) => a + Number(p.positionValue?.ui ?? 0), 0);
+    const subExposure = Object.values(mp).reduce((a, p) => a + Math.abs(Number(p.positionValue?.ui ?? 0)), 0);
     equity += ec;
     exposure += subExposure;
     maintenance += Number(m?.maintenanceMargin?.ui ?? 0);
@@ -66,7 +66,7 @@ export function positionsFromState(state: StateResp, decimals: Map<string, numbe
       const lots = Number(p.basePositionLots) / 10 ** (decimals.get(p.symbol) ?? 0);
       if (!lots) continue;
       const pm = mp[p.symbol];
-      const value = Number(pm?.positionValue?.ui ?? 0);
+      const value = Math.abs(Number(pm?.positionValue?.ui ?? 0));
       const lp = pm?.liquidationPrice;
       const liq = Number(lp == null ? NaN : typeof lp === 'object' ? lp.ui : lp);
       out.push({

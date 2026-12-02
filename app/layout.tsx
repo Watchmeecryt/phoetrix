@@ -18,7 +18,7 @@ export const metadata: Metadata = {
 };
 export const viewport: Viewport = { themeColor: '#ff7a00', width: 'device-width', initialScale: 1 };
 
-const themeScript = `try{var t=localStorage.getItem('es-theme');document.documentElement.dataset.theme=t==='light'?'light':'dark'}catch(e){document.documentElement.dataset.theme='dark'}`;
+const themeScript = `try{var t=localStorage.getItem('es-theme');if(!t&&window.matchMedia&&matchMedia('(prefers-color-scheme: light)').matches)t='light';document.documentElement.dataset.theme=t==='light'?'light':'dark'}catch(e){document.documentElement.dataset.theme='dark'}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

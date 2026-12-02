@@ -98,13 +98,13 @@ export function VersusView() {
             <div className="vs-grid">
               <div className="panel-b" style={{ textAlign: 'right' }}>
                 <Link href={`/trader/${a}`} className="mono accent" style={{ fontSize: 18, fontWeight: 700 }}>{short(a)}</Link>
-                <div className="muted">{ta.leader ? `Rank #${ta.leader.rank.toLocaleString()}` : 'Unranked'} · <span className={tierLabel(ta.risk.tier).tone}>{tierLabel(ta.risk.tier).label}</span></div>
+                <div className="muted">{ta.leader ? `Daily rank #${ta.leader.rank.toLocaleString()}` : 'Unranked'} · <span className={tierLabel(ta.risk.tier).tone}>{tierLabel(ta.risk.tier).label}</span></div>
                 <div className="num" style={{ fontSize: 28, fontWeight: 800 }}>{winsA}</div>
               </div>
               <div className="vs-mid">VS</div>
               <div className="panel-b">
-                <Link href={`/trader/${b}`} className="mono accent" style={{ fontSize: 18, fontWeight: 700 }}>{short(b)}</Link>
-                <div className="muted">{tb.leader ? `Rank #${tb.leader.rank.toLocaleString()}` : 'Unranked'} · <span className={tierLabel(tb.risk.tier).tone}>{tierLabel(tb.risk.tier).label}</span></div>
+                <Link href={`/trader/${b}`} className="mono" style={{ fontSize: 18, fontWeight: 700, color: '#60a5fa' }}>{short(b)}</Link>
+                <div className="muted">{tb.leader ? `Daily rank #${tb.leader.rank.toLocaleString()}` : 'Unranked'} · <span className={tierLabel(tb.risk.tier).tone}>{tierLabel(tb.risk.tier).label}</span></div>
                 <div className="num" style={{ fontSize: 28, fontWeight: 800 }}>{winsB}</div>
               </div>
             </div>

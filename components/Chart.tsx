@@ -1,8 +1,28 @@
 'use client';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from 'recharts';
+
+const VARS = ['--muted', '--border', '--border-strong', '--hover', '--down', '--fg', '--bg'] as const;
+type Theme = Record<(typeof VARS)[number], string>;
+const FALLBACK: Theme = { '--muted': '#8a8a8a', '--border': '#2a2a2a', '--border-strong': '#444', '--hover': 'rgba(255,255,255,.05)', '--down': '#ef4444', '--fg': '#f5f5f5', '--bg': '#000' };
+
+/** SVG attributes can't use CSS variables, so read the theme colours and follow theme changes. */
+function useTheme(): Theme {
+  const [th, setTh] = useState<Theme>(FALLBACK);
+  useEffect(() => {
+    const read = () => {
+      const cs = getComputedStyle(document.documentElement);
+      setTh(Object.fromEntries(VARS.map((v) => [v, cs.getPropertyValue(v).trim() || FALLBACK[v]])) as Theme);
+    };
+    read();
+    const mo = new MutationObserver(read);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => mo.disconnect();
+  }, []);
+  return th;
+}
 
 export type Series = { name: string; color: string; points: { t: number; v: number }[] };
 
@@ -22,6 +42,7 @@ export function Chart({
   fmtX: (t: number) => string;
   zero?: boolean;
 }) {
+  const th = useTheme();
   const rows = useMemo(() => {
     const map = new Map<number, Record<string, number>>();
     for (const s of series) for (const p of s.points) {
@@ -33,24 +54,24 @@ export function Chart({
   }, [series]);
   if (!rows.length) return <div className="empty" style={{ height }}>No data yet.</div>;
 
-  const axis = { stroke: 'var(--muted)', fontSize: 10, fontFamily: 'var(--font-mono)', tickLine: false, axisLine: false } as const;
-  const common = (
-    <>
-      <CartesianGrid stroke="var(--border)" vertical={false} />
-      <XAxis dataKey="t" tickFormatter={fmtX} minTickGap={40} {...axis} />
-      <YAxis tickFormatter={fmtY} width={64} {...axis} domain={zero || type === 'bar' ? ['auto', 'auto'] : ['auto', 'auto']} />
+  const axis = { tick: { fill: th['--muted'], fontSize: 10 }, tickLine: false, axisLine: false } as const;
+  // Recharts only sees direct children, so these are passed as a keyed array, not a fragment.
+  const common = [
+      <CartesianGrid key="g" stroke={th['--border']} vertical={false} />,
+      <XAxis key="x" dataKey="t" tickFormatter={fmtX} minTickGap={40} {...axis} />,
+      <YAxis key="y" tickFormatter={fmtY} width={64} {...axis} domain={['auto', 'auto']} />,
       <Tooltip
-        cursor={type === 'bar' ? { fill: 'var(--hover)' } : { stroke: 'var(--muted)', strokeDasharray: '3 3' }}
+        key="tt"
+        cursor={type === 'bar' ? { fill: th['--hover'] } : { stroke: th['--muted'], strokeDasharray: '3 3' }}
         contentStyle={{ background: 'var(--bg)', border: '1px solid var(--border-strong)', borderRadius: 0, fontSize: 12, fontFamily: 'var(--font-mono)' }}
         labelStyle={{ color: 'var(--muted)' }}
         itemStyle={{ color: 'var(--fg)', padding: 0 }}
         labelFormatter={(t) => fmtX(Number(t))}
         formatter={(v: number, name: string) => [fmtY(v), series.length > 1 ? name : '']}
         separator={series.length > 1 ? ': ' : ''}
-      />
-      {zero ? <ReferenceLine y={0} stroke="var(--muted)" strokeDasharray="3 3" /> : null}
-    </>
-  );
+      />,
+      zero ? <ReferenceLine key="z" y={0} stroke={th['--muted']} strokeDasharray="3 3" /> : null,
+  ];
   const anim = { isAnimationActive: true, animationDuration: 500, animationEasing: 'ease-out' as const };
 
   return (
@@ -61,7 +82,7 @@ export function Chart({
             {common}
             {series.map((s) => (
               <Bar key={s.name} dataKey={s.name} fill={s.color} maxBarSize={28} {...anim}>
-                {rows.map((r, i) => <Cell key={i} fill={(r[s.name] ?? 0) < 0 ? 'var(--down)' : s.color} />)}
+                {rows.map((r, i) => <Cell key={i} fill={(r[s.name] ?? 0) < 0 ? th['--down'] : s.color} />)}
               </Bar>
             ))}
           </BarChart>
