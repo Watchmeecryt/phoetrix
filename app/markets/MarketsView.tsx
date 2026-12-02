@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { CatBars, Donut, PALETTE, Spark, UP, DOWN } from '@/components/Chart';
 import { CountUp } from '@/components/CountUp';
 import { Chips, Empty, Kpi, Pager, Panel, Seg, Skeleton, SortTh, Sym, paginate } from '@/components/ui';
@@ -34,7 +34,20 @@ export function MarketsView({ initial, scope = 'all' }: { initial?: MarketRow[];
   const [page, setPage] = useState(1);
   const [size, setSize] = useState<'15' | '30' | '100'>('15');
   const [split, setSplit] = useState<'oi' | 'vol'>('vol');
-  const [layout, setLayout] = useState<'table' | 'cards'>(scope === 'rwa' ? 'cards' : 'table');
+  const layoutKey = `phoetrix-markets-layout:${scope}`;
+  const [layout, setLayout] = useState<'table' | 'cards'>('cards');
+  const [layoutReady, setLayoutReady] = useState(false);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(layoutKey);
+      if (saved === 'table' || saved === 'cards') setLayout(saved);
+    } catch { /* ignore */ }
+    setLayoutReady(true);
+  }, [layoutKey]);
+  useEffect(() => {
+    if (!layoutReady) return;
+    try { localStorage.setItem(layoutKey, layout); } catch { /* ignore */ }
+  }, [layout, layoutReady, layoutKey]);
 
   const base = useMemo(() => (data ?? []).filter((m) => scope === 'all' || RWA_SECTORS.includes(m.sector)), [data, scope]);
   const allSectors = useMemo(() => [...new Set(base.map((m) => m.sector))].sort(), [base]);

@@ -23,7 +23,7 @@ Built for the Solana Foundation **Perps and Prediction Markets** hackathon (Infr
 ## What it does
 
 - **Overview**: TVL, open interest, 24h and all-time volume, all-time fees, accounts, long/short split, 24h liquidations, top pair and best mover. A volume explorer (stacked by market, total or share %, 7D–All ranges, cumulative switch, Top 5 / Top 10 / pick markets, drag-to-zoom brush, click a day for its per-market split, all-time volume by market). Open-interest history, TVL with turnover, fees with cumulative line, hourly taker flow, trader profitability, market heatmap, long vs short positioning, OI leader tiles with sparklines, gainers and losers, 24h realised volatility, correlation matrix and funding heatmap.
-- **Perp markets**: screener with sector chips, sparklines, open-interest cap usage and table or card layout; sector donut, sector comparison and top open interest.
+- **Perp markets**: screener with sector chips, sparklines, open-interest cap usage and a card or table layout (cards by default); sector donut, sector comparison and top open interest.
 - **Stocks & commodities**: the same view limited to stocks, ETFs, commodities and FX.
 - **Market pages** (`/markets/[symbol]`): mark, 24h range, volume, open interest and cap, funding with countdown, mark vs oracle, spread and fees; price, mark and volume chart (or trades) with zoom; funding history with cumulative; trade-vs-mark premium; depth chart; liquidation map; book balance gauge with liquidity bands; live order book and tape.
 - **Funding & carry**: multi-market funding history (yearly, hourly or cumulative), yearly funding by market, a funding pressure bubble map, a carry ladder (perp leg only, labelled), and a board with the next-payment countdown and funding paid per hour.
