@@ -51,7 +51,7 @@
 ## Examples
 Set PHOETRIX_URL to the address of the deployment, then:
 - curl -s "$PHOETRIX_URL/api/v1/compare?symbol=SOL"
-- curl -s "$PHOETRIX_URL/api/v1/wins?category=Stocks&metric=fundLong&top=1&limit=10"
+- curl -s "$PHOETRIX_URL/api/v1/wins?category=FX&metric=fundShort&top=1&limit=10"
 - curl -s "$PHOETRIX_URL/api/v1/share-history?symbol=BTC"
 - curl -s -o btc.png "$PHOETRIX_URL/api/card?symbol=BTC"
 Ranks: 1 is best. Funding is percent per year; spread and fees are basis points; money is US dollars; times are ISO 8601 UTC.

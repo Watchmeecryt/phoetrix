@@ -136,7 +136,7 @@ Free JSON endpoints for agents and scripts, no key needed, CORS open, cached wit
 ```bash
 export PHOETRIX_URL=https://your-phoetrix-host
 curl -s "$PHOETRIX_URL/api/v1/compare?symbol=SOL"
-curl -s "$PHOETRIX_URL/api/v1/wins?category=Stocks&metric=fundLong&top=1&limit=10"
+curl -s "$PHOETRIX_URL/api/v1/wins?category=FX&metric=fundShort&top=1&limit=10"
 curl -s "$PHOETRIX_URL/api/v1/share-history?symbol=BTC"
 ```
 

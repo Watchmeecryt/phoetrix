@@ -26,7 +26,7 @@ curl -s "$PHOETRIX_URL/api/v1/compare?symbol=SOL"
 curl -s "$PHOETRIX_URL/api/v1/compare?symbol=BTC" | jq '.phoenixRanks.openInterest'
 
 # Stocks where Phoenix has the cheapest funding for longs
-curl -s "$PHOETRIX_URL/api/v1/wins?category=Stocks&metric=fundLong&top=1&limit=10"
+curl -s "$PHOETRIX_URL/api/v1/wins?category=FX&metric=fundShort&top=1&limit=10"
 
 # Every market where Phoenix is #1 on anything, first 20
 curl -s "$PHOETRIX_URL/api/v1/wins?top=1&limit=20" | jq '.markets[] | {symbol, wins, ranks}'

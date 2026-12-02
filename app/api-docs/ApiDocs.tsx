@@ -15,15 +15,74 @@ const EPS: Ep[] = [
     sample: `{
   "version": 1,
   "symbol": "SOL",
-  "updatedAt": "2026-12-02T15:20:11.000Z",
+  "updatedAt": "2026-12-02T16:05:16.177Z",
+  "phoenixListed": true,
   "phoenixRanks": {
-    "openInterest": { "rank": 11, "of": 12, "leader": "binance" },
-    "volume24h": { "rank": 12, "of": 13, "leader": "binance" },
-    "fundingCheapestForLongs": { "rank": 4, "of": 13, "leader": "okx" }
+    "openInterest": {
+      "rank": 10,
+      "of": 13,
+      "leader": "binance"
+    },
+    "volume24h": {
+      "rank": 9,
+      "of": 13,
+      "leader": "binance"
+    },
+    "spread": {
+      "rank": 5,
+      "of": 13,
+      "leader": "hyperliquid"
+    },
+    "fundingCheapestForLongs": {
+      "rank": 8,
+      "of": 13,
+      "leader": "bybit"
+    },
+    "fundingBestForShorts": {
+      "rank": 6,
+      "of": 13,
+      "leader": "risex"
+    }
   },
-  "fundingSpread": { "longVenue": "okx", "shortVenue": "phoenix", "gapYearlyPct": 9.4 },
-  "venues": [{ "id": "phoenix", "name": "Phoenix", "markPrice": 142.1, "volume24hUsd": 1200000,
-    "openInterestUsd": 800000, "fundingYearlyPct": 11, "spreadBps": 0.9, "takerFeeBps": 3.5 }]
+  "fundingSpread": {
+    "longVenue": "bybit",
+    "shortVenue": "risex",
+    "gapYearlyPct": 9.5948
+  },
+  "venues": [
+    {
+      "id": "phoenix",
+      "name": "Phoenix",
+      "nativeSymbol": "SOL",
+      "markPrice": 72.14,
+      "volume24hUsd": 2121209.7635,
+      "openInterestUsd": 2071582.3396,
+      "fundingYearlyPct": 10.9287,
+      "fundingHourlyPct": 0.0012,
+      "spreadBps": 1.3859,
+      "takerFeeBps": 3.5,
+      "makerFeeBps": 0.5,
+      "feeSource": "Phoenix API",
+      "slippage100kBps": 4.0269,
+      "note": null
+    },
+    {
+      "id": "hyperliquid",
+      "name": "Hyperliquid",
+      "nativeSymbol": "SOL",
+      "markPrice": 72.096,
+      "volume24hUsd": 99704298.2722,
+      "openInterestUsd": 281073723.7037,
+      "fundingYearlyPct": 10.1535,
+      "fundingHourlyPct": 0.0012,
+      "spreadBps": 0.1386,
+      "takerFeeBps": 4.5,
+      "makerFeeBps": 1.5,
+      "feeSource": "Hyperliquid docs, base tier",
+      "slippage100kBps": 1.8062,
+      "note": null
+    }
+  ]
 }`,
   },
   {
@@ -35,14 +94,61 @@ const EPS: Ep[] = [
       { name: 'top', desc: '1 for outright wins (default) or 3 for the top three.' },
       { name: 'limit, offset', desc: 'Paging. limit is 1 to 200 (default 50).' },
     ],
-    example: '/api/v1/wins?category=Stocks&metric=fundLong&top=1&limit=5',
+    example: '/api/v1/wins?category=FX&metric=fundShort&top=1&limit=3',
     sample: `{
   "version": 1,
-  "total": 14,
-  "filter": { "category": "Stocks", "metric": "fundLong", "top": 1 },
-  "markets": [{ "symbol": "NVDA", "category": "Stocks", "wins": 2, "top3": 4,
-    "ranks": { "fundLong": { "rank": 1, "of": 6 }, "volume": { "rank": 3, "of": 7 } },
-    "leaders": { "fundLong": "phoenix" } }]
+  "updatedAt": "2026-12-02T16:09:17.663Z",
+  "venues": 13,
+  "filter": {
+    "category": "FX",
+    "metric": "fundShort",
+    "top": 1
+  },
+  "total": 2,
+  "offset": 0,
+  "limit": 3,
+  "note": "Ranks: 1 is best. fundLong = cheapest funding for longs, fundShort = best funding for shorts. spread is measured only on the busiest markets (spreadMarkets). oi ranks leave out venues with no bulk open-interest feed.",
+  "markets": [
+    {
+      "symbol": "GBPUSD",
+      "name": "Pound Sterling",
+      "category": "FX",
+      "venuesListing": 5,
+      "wins": 2,
+      "top3": 3,
+      "ranks": {
+        "fundLong": {
+          "rank": 4,
+          "of": 4
+        },
+        "fundShort": {
+          "rank": 1,
+          "of": 4
+        },
+        "oi": {
+          "rank": 1,
+          "of": 4
+        },
+        "volume": {
+          "rank": 2,
+          "of": 4
+        }
+      },
+      "leaders": {
+        "fundLong": "hyperliquid",
+        "fundShort": "phoenix",
+        "oi": "phoenix",
+        "volume": "hyperliquid"
+      },
+      "phoenix": {
+        "mark": 1.303,
+        "oiUsd": 7625123.3385,
+        "volume24h": 83125.5988,
+        "fundingYearly": 15.5194,
+        "spreadBps": null
+      }
+    }
+  ]
 }`,
   },
   {
@@ -55,11 +161,35 @@ const EPS: Ep[] = [
     example: '/api/v1/share-history',
     sample: `{
   "version": 1,
-  "collectingSince": "2026-12-02T16:00:00.000Z",
+  "collectingSince": "2026-12-02T15:31:40.056Z",
   "intervalMinutes": 60,
-  "symbols": ["BTC", "ETH", "SOL", "HYPE", "ZEC"],
-  "points": [{ "t": "2026-12-02T16:00:00.000Z", "openInterestSharePct": 0.31, "volumeSharePct": 0.12 }],
-  "phoenixDaily": [{ "t": "2026-12-01T00:00:00.000Z", "volumeUsd": 6400000, "openInterestUsd": 40100000 }]
+  "symbols": [
+    "BTC",
+    "ETH",
+    "SOXL",
+    "SNDK",
+    "GOLD"
+  ],
+  "symbol": null,
+  "points": [
+    {
+      "t": "2026-12-02T15:31:40.056Z",
+      "openInterestSharePct": 0.1526,
+      "volumeSharePct": 0.0271
+    }
+  ],
+  "phoenixDaily": [
+    {
+      "t": "2026-11-30T00:00:00.000Z",
+      "volumeUsd": 41109023.377,
+      "openInterestUsd": 40461411.0928
+    },
+    {
+      "t": "2026-12-01T00:00:00.000Z",
+      "volumeUsd": 28327342.6814,
+      "openInterestUsd": 40479478.4629
+    }
+  ]
 }`,
   },
 ];
@@ -98,7 +228,7 @@ export function ApiDocs() {
               <p>{e.what} Cached for {e.cache}.</p>
               <table className="tbl slim api-params"><thead><tr><th>Parameter</th><th>What it does</th></tr></thead><tbody>{e.params.map((p) => <tr key={p.name}><td><code>{p.name}</code></td><td>{p.desc}</td></tr>)}</tbody></table>
               <div className="api-code"><pre>{cmd}</pre><Copy text={cmd} /></div>
-              <details><summary>Example reply (shortened, values are illustrative)</summary><pre className="api-sample">{e.sample}</pre></details>
+              <details><summary>Example reply (real output, trimmed)</summary><pre className="api-sample">{e.sample}</pre></details>
             </div>
           </Panel>
         );
