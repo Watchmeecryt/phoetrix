@@ -38,7 +38,7 @@ export function startWarm() {
     await pool(syms, 2, (s) => backfillFunding(s));
     await pool(syms, 2, (s) => getCandles(s, '1h', CANDLE_LIMIT['1h']));
   }, 1);
-  // Page-level aggregates.
+  // Page-level aggregates. getMarketVolumes also prewarms the Overview volume explorer (top 30 daily series for Top 30 / All).
   every(60_000, 1_000, () => Promise.allSettled([getCatalog(), getMarkets(), getPulse(), getExchangeStats(), getAnalytics(), getMarketVolumes(), getFundingBoard()]));
   // 5-minute closes for realised vol / correlation (top names + a few stocks) and the Compare board.
   every(5 * 60_000, 8_000, async () => {

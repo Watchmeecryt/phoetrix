@@ -4,7 +4,7 @@ export const dynamic = 'force-dynamic';
 
 const dayKey = (t: number) => Math.floor(t / 864e5);
 
-/** ?symbols=A,B (default: top 8 by all-time volume) → daily series; ?day=ms → every market's volume that day. */
+/** ?symbols=A,B (default: top 30 by all-time volume, for the Overview All / Top 30 chart) → daily series; ?day=ms → every market's volume that day. */
 export async function GET(req: Request) {
   try {
     const sp = new URL(req.url).searchParams;
@@ -19,7 +19,7 @@ export async function GET(req: Request) {
       return json({ day, rows }, 120);
     }
     const want = (sp.get('symbols') || '').split(',').filter(Boolean).slice(0, 40);
-    const symbols = want.length ? want : v.totals.slice(0, 8).map((t) => t.symbol);
+    const symbols = want.length ? want : v.totals.slice(0, 30).map((t) => t.symbol);
     const series = Object.fromEntries(symbols.map((s) => [s, v.series[s] ?? []]));
     return json({ ready: v.ready, loaded: v.loaded, totals: v.totals, symbols, series }, 60);
   } catch (e) { return fail(e); }

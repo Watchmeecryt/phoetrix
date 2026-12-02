@@ -34,7 +34,7 @@ The main desk: TVL, open interest, 24-hour and all-time volume, all-time fees, a
 
 From here you can also open:
 
-- The **trading volume** explorer — stacked by market, as a total, or as share %; 7D–All ranges; a cumulative switch; Top 5, Top 10 or a pick list of up to 12 markets (chips with icons and colours, plus a chart legend); drag-to-zoom; click a day for that day's split and an all-time-by-market chart.
+- The **trading volume** explorer — stacked by market, as a total, or as share %; 7D–All ranges; a cumulative switch; Top 5, Top 10, Top 20, Top 30 or All (top 30 plus Other), or a pick list of up to 30 markets (chips with icons and colours, plus a wrapping, scrollable chart legend); drag-to-zoom; click a day for that day's split and an all-time-by-market chart.
 - Open-interest history, TVL with turnover, and fees with a cumulative line.
 - **Taker flow** for the last 24 hours (buy vs sell) and a link through to liquidations.
 - **Trader profitability** — how many scanned accounts are in profit versus at a loss, with long/short open interest.

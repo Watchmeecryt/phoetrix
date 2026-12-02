@@ -7,10 +7,35 @@ import {
 } from 'recharts';
 
 void _L;
-/** Phoenix-orange-first palette for multi-series charts. */
-export const PALETTE = ['#ff7a00', '#60a5fa', '#22c55e', '#f472b6', '#facc15', '#a78bfa', '#2dd4bf', '#f87171', '#94a3b8', '#fb923c', '#38bdf8', '#84cc16'];
+/** 30 distinct series colours, Phoenix-orange first. Dark = brighter on black; light = deeper on white. */
+export const PALETTE_DARK = [
+  '#ff7a00', '#60a5fa', '#22c55e', '#f472b6', '#facc15', '#a78bfa', '#2dd4bf', '#f87171', '#fb923c', '#38bdf8',
+  '#84cc16', '#e879f9', '#34d399', '#fbbf24', '#818cf8', '#fb7185', '#22d3ee', '#c084fc', '#4ade80', '#f59e0b',
+  '#67e8f9', '#fda4af', '#a3e635', '#c4b5fd', '#fdba74', '#5eead4', '#fcd34d', '#93c5fd', '#d8b4fe', '#86efac',
+];
+export const PALETTE_LIGHT = [
+  '#e05e00', '#2563eb', '#16a34a', '#db2777', '#ca8a04', '#7c3aed', '#0f766e', '#dc2626', '#ea580c', '#0284c7',
+  '#4d7c0f', '#c026d3', '#059669', '#d97706', '#4f46e5', '#e11d48', '#0e7490', '#7e22ce', '#15803d', '#b45309',
+  '#155e75', '#be123c', '#3f6212', '#5b21b6', '#c2410c', '#115e59', '#a16207', '#1d4ed8', '#6b21a8', '#047857',
+];
+export const PALETTE = PALETTE_DARK;
+export const OTHER_DARK = '#64748b';
+export const OTHER_LIGHT = '#57534e';
 export const UP = '#22c55e';
 export const DOWN = '#ef4444';
+
+/** Theme-aware 30-colour palette plus the grey used for the leftover "Other" series. */
+export function usePalette(): { colors: string[]; other: string } {
+  const [light, setLight] = useState(false);
+  useEffect(() => {
+    const read = () => setLight(document.documentElement.dataset.theme === 'light');
+    read();
+    const mo = new MutationObserver(read);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => mo.disconnect();
+  }, []);
+  return { colors: light ? PALETTE_LIGHT : PALETTE_DARK, other: light ? OTHER_LIGHT : OTHER_DARK };
+}
 
 const VARS = ['--muted', '--border', '--border-strong', '--hover', '--down', '--up', '--fg', '--bg', '--card'] as const;
 type Theme = Record<(typeof VARS)[number], string>;
@@ -66,8 +91,51 @@ function uniqueTicks(data: Record<string, number>[], xKey: string, fmt: (t: numb
     .filter((t, i, a) => a.indexOf(t) === i);
 }
 
+/** Custom tooltip: values sorted by size, first `limit` series, plus Other when present. */
+function RankedTooltip({
+  active, payload, label, fmtX, fmtY, fmtY2, specs, limit = 15,
+}: {
+  active?: boolean;
+  payload?: { dataKey?: string | number; name?: string; value?: number; color?: string }[];
+  label?: string | number;
+  fmtX: (t: number) => string;
+  fmtY: (v: number) => string;
+  fmtY2?: (v: number) => string;
+  specs: { key: string; name?: string; color?: string; axis?: string }[];
+  limit?: number;
+}) {
+  if (!active || !payload?.length) return null;
+  const rows = payload.map((p) => {
+    const key = String(p.dataKey ?? p.name ?? '');
+    const spec = specs.find((x) => x.key === key);
+    return {
+      key,
+      name: String(p.name ?? spec?.name ?? key),
+      value: Number(p.value),
+      color: String(p.color ?? spec?.color ?? '#888'),
+      right: spec?.axis === 'right',
+    };
+  }).filter((r) => r.key && r.key !== 't' && Number.isFinite(r.value));
+  const isOther = (r: { key: string; name: string }) => r.key === 'Other' || r.name === 'Other';
+  const main = rows.filter((r) => !isOther(r)).sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+  const other = rows.find(isOther);
+  const shown = main.slice(0, limit);
+  if (other) shown.push(other);
+  const fmt = (r: (typeof rows)[number]) => (r.right && fmtY2 ? fmtY2 : fmtY)(r.value);
+  return (
+    <div className="chart-tip">
+      <div className="chart-tip-label">{fmtX(Number(label))}</div>
+      <ul>
+        {shown.map((r) => (
+          <li key={r.key}><i style={{ background: r.color }} /><span>{r.name}</span><b>{fmt(r)}</b></li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function TSChart({
-  data, series, height = 280, fmtY, fmtY2, fmtX, brush = false, legend, zero = false, onPick, xKey = 't', yDomain, refY, loading, empty,
+  data, series, height = 280, fmtY, fmtY2, fmtX, brush = false, legend, zero = false, onPick, xKey = 't', yDomain, refY, loading, empty, tooltipRank,
 }: {
   loading?: boolean | string;
   empty?: string;
@@ -84,10 +152,12 @@ export function TSChart({
   xKey?: string;
   yDomain?: [number | string, number | string];
   refY?: { y: number; label: string };
+  tooltipRank?: number;
 }) {
   const th = useTheme();
+  const pal = usePalette();
   const [hidden, setHidden] = useState<Set<string>>(new Set());
-  const specs = series.map((s, i) => ({ kind: 'line' as const, axis: 'left' as const, color: PALETTE[i % PALETTE.length], name: s.key, ...s }));
+  const specs = series.map((s, i) => ({ kind: 'line' as const, axis: 'left' as const, color: pal.colors[i % pal.colors.length], name: s.key, ...s }));
   const showLegend = legend ?? specs.length > 1;
   const hasRight = specs.some((s) => s.axis === 'right');
   if (!data.length) return <LoadOrEmpty loading={loading} empty={empty} height={height} />;
@@ -133,6 +203,7 @@ export function TSChart({
                 const s = specs.find((x) => x.key === item.dataKey);
                 return [(s?.axis === 'right' && fmtY2 ? fmtY2 : fmtY)(v), name];
               }}
+              {...(tooltipRank ? { content: <RankedTooltip fmtX={fmtX} fmtY={fmtY} fmtY2={fmtY2} specs={specs} limit={tooltipRank} /> } : {})}
             />
             {zero ? <ReferenceLine yAxisId="left" y={0} stroke={th['--muted']} strokeDasharray="3 3" /> : null}
             {refY ? <ReferenceLine yAxisId="left" y={refY.y} stroke="#ff7a00" strokeDasharray="4 3" label={{ value: refY.label, fill: '#ff7a00', fontSize: 10, position: 'insideTopRight' }} /> : null}
