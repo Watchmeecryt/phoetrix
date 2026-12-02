@@ -541,7 +541,15 @@ export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
     const byCanon = new Map<string, Listed[]>();
     for (const m of all) {
       const arr = byCanon.get(m.canon) ?? [];
-      arr.push(m);
+      const i = arr.findIndex((x) => x.venue === m.venue);
+      if (i >= 0) {
+        // One listing per venue per symbol: prefer the USDT-margined contract, then higher volume.
+        const cur = arr[i];
+        const score = (x: Listed) => (/(USDT|USDC)$/i.test(x.native) ? ( /USDT/i.test(x.native) ? 2 : 1) : 0) * 1e15 + x.volume24h;
+        if (score(m) > score(cur)) arr[i] = m;
+      } else {
+        arr.push(m);
+      }
       byCanon.set(m.canon, arr);
     }
     const logos = new Map<string, { name?: string; logo?: string | null; sector?: string }>();
