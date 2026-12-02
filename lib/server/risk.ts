@@ -104,8 +104,8 @@ async function scan() {
   try {
     const [{ entries }, catalog] = await Promise.all([loadLeadersPublic(), getCatalog()]);
     const dec = new Map(catalog.map((c) => [c.symbol, c.baseLotsDecimals]));
-    const byValue = [...entries].sort((a, b) => b.value - a.value).slice(0, 250);
-    const byVol = [...entries].sort((a, b) => b.vol['7d'] - a.vol['7d']).slice(0, 250);
+    const byValue = [...entries].sort((a, b) => b.value - a.value).slice(0, 120);
+    const byVol = [...entries].sort((a, b) => b.vol['7d'] - a.vol['7d']).slice(0, 120);
     const users = [...new Set([...byValue, ...byVol].filter((e) => e.value > 1).map((e) => e.user))];
     R.target = users.length;
     R.progress = 0;
@@ -143,8 +143,9 @@ async function scan() {
 
 export function startRiskJob() {
   if (R.timer) return;
-  setTimeout(() => void scan(), 20000); // after leaderboard warm-up
-  R.timer = setInterval(() => void scan(), 10 * 60_000);
+  const fresh = R.snap && Date.now() - Date.parse(R.snap.at) < 15 * 60_000; // restored from the disk snapshot
+  setTimeout(() => void scan(), fresh ? 15 * 60_000 : 20000); // after leaderboard warm-up
+  R.timer = setInterval(() => void scan(), 15 * 60_000);
 }
 
 const BANDS = [-25, -20, -15, -10, -7.5, -5, -2.5, 0, 2.5, 5, 7.5, 10, 15, 20, 25]; // liquidation price vs mark, %

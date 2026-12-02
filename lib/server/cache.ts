@@ -21,12 +21,13 @@ const bgCtx = (g.__ptBg ??= new AsyncLocalStorage<boolean>());
 
 export const API = (process.env.PHOENIX_API_URL || 'https://perp-api.phoenix.trade').replace(/\/$/, '');
 
-// Phoenix answers in ~50 ms and tolerates bursts of ~50 parallel calls; stay well inside that.
+// Phoenix allows about 40 requests per 20 s per IP (measured: ~2/s sustained, short bursts OK).
+// User requests get a reserved burst; background work only spends tokens above that reserve.
 const MAX_RUNNING = 16; // parallel requests in flight
-const MAX_RUNNING_LO = 3; // background share of those
-const RATE = 6; // sustained requests per second overall (Phoenix starts answering 429 above ~10/s)
-const BURST = 16;
-const LO_RESERVE = 8; // tokens background work must leave for user requests (a Versus pair needs ~14)
+const MAX_RUNNING_LO = 2; // background share of those
+const RATE = 1.9; // sustained requests per second overall
+const BURST = 30;
+const LO_RESERVE = 18; // tokens background work must leave for users (a cold Versus pair needs ~14)
 
 /** Run fn with every Phoenix request inside it treated as background (lower priority). */
 export function runBg<T>(fn: () => Promise<T>): Promise<T> {
@@ -78,7 +79,7 @@ async function exec(job: Job) {
       apiStats.lastRetryAfter = ra;
       // Background work backs off for the full window; user requests only pause briefly.
       S.pauseLo = Date.now() + ms + 500;
-      S.pauseHi = Math.max(S.pauseHi, Date.now() + Math.min(ms, 600));
+      S.pauseHi = Math.max(S.pauseHi, Date.now() + ms);
       S.tokens = 0;
       if (job.attempt < 4) { job.attempt++; (job.bg ? S.lo : S.hi).unshift(job); return; }
       job.reject(new Error(`Phoenix rate limited: ${job.path}`));

@@ -33,23 +33,28 @@ export function startWarm() {
   // Page-level aggregates.
   every(60_000, 1_000, () => Promise.allSettled([getCatalog(), getMarkets(), getPulse(), getExchangeStats(), getAnalytics(), getMarketVolumes()]));
   every(5 * 60_000, 4_000, () => Promise.allSettled([getLlama(), getGlobal(), getTraderStats()]));
-  // Candles for every market: hourly + 15m (price, volume, trade-vs-mark premium) often, daily less.
-  every(3 * 60_000, 6_000, async () => {
-    const syms = await bySymbolVolume();
-    await pool(syms.flatMap((s) => [[s, '1h'], [s, '15m']] as const), 4, ([s, tf]) => getCandles(s, tf, CANDLE_LIMIT[tf]));
+  // Candles (price, volume, trade-vs-mark premium): the 30 busiest markets every 5 min,
+  // every market every 30 min. Phoenix allows ~2 requests/s, so the budget is shared carefully.
+  every(5 * 60_000, 6_000, async () => {
+    const syms = (await bySymbolVolume()).slice(0, 30);
+    await pool(syms.flatMap((s) => [[s, '1h'], [s, '15m']] as const), 2, ([s, tf]) => getCandles(s, tf, CANDLE_LIMIT[tf]));
   });
-  every(15 * 60_000, 30_000, async () => {
+  every(30 * 60_000, 120_000, async () => {
+    const syms = (await bySymbolVolume()).slice(30);
+    await pool(syms.flatMap((s) => [[s, '1h'], [s, '15m']] as const), 2, ([s, tf]) => getCandles(s, tf, CANDLE_LIMIT[tf]));
+  });
+  every(30 * 60_000, 60_000, async () => {
     const syms = await bySymbolVolume();
-    await pool(syms, 3, (s) => getCandles(s, '1d', CANDLE_LIMIT['1d']));
-    await pool(syms, 3, (s) => getFundingHistory(s));
+    await pool(syms, 2, (s) => getCandles(s, '1d', CANDLE_LIMIT['1d']));
+    await pool(syms, 2, (s) => getFundingHistory(s));
   });
   // Leaderboard and its common sorts, then the top wallets for Versus / profiles.
-  every(5 * 60_000, 10_000, async () => {
+  every(10 * 60_000, 10_000, async () => {
     await loadLeadersPublic();
     for (const sort of ['pnl', 'roi', 'vol'] as const) await getLeaderboard({ window: '7d', sort, page: 1, size: 25 });
-    const { rows: a } = await getLeaderboard({ window: '7d', sort: 'pnl', page: 1, size: 16 });
-    const { rows: b } = await getLeaderboard({ window: 'all', sort: 'pnl', page: 1, size: 8 });
+    const { rows: a } = await getLeaderboard({ window: '7d', sort: 'pnl', page: 1, size: 10 });
+    const { rows: b } = await getLeaderboard({ window: 'all', sort: 'pnl', page: 1, size: 4 });
     const users = [...new Set([...a, ...b].map((r) => r.user))];
-    await pool(users, 3, (u) => getTrader(u, '1d'));
+    await pool(users, 1, (u) => getTrader(u, '1d'));
   });
 }

@@ -96,7 +96,7 @@ Phoenix's API has per-trader liquidation history but no exchange-wide liquidatio
 
 - **Next.js 15 (App Router) + React 19.** Pages are thin; data comes from the app's own `/api/*` routes.
 - **One server-side WebSocket** to Phoenix fans out to every browser via Server-Sent Events (`/api/stream`).
-- **Request lane** (`lib/server/cache.ts`): every Phoenix call goes through one scheduler. User-facing requests jump ahead of background work, run in parallel under a token bucket (6/s sustained, bursts of 16, 16 in flight), share one network call when identical, and retry on 429 with separate back-off per lane, so background jobs never stall a page.
+- **Request lane** (`lib/server/cache.ts`): every Phoenix call goes through one scheduler. User-facing requests jump ahead of background work, run in parallel under a token bucket sized to Phoenix's measured limit (about 40 requests per 20 s per IP: 1.9/s sustained, bursts of 30, with 18 tokens always reserved for users), share one network call when identical, and retry on 429 with separate back-off per lane, so background jobs never stall a page.
 - **Stale-while-revalidate cache**: a page always gets the last good value instantly while one refresh runs in the background.
 - **Disk snapshot**: the cache, volume history, risk scan and liquidation tape are written to `CACHE_DIR` (a Railway volume at `/data`) every 90 seconds and on shutdown, and loaded at boot, so a redeploy serves the last snapshot immediately.
 - **Prewarm** (`lib/server/warm.ts`): at boot and on a schedule it refreshes 15m/1h/1d candles (price, volume, trade-vs-mark premium) and funding history for every market, page aggregates, the leaderboard and the top wallets, so Versus and trader pages for leaders open from cache.

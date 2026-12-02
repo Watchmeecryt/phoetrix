@@ -218,7 +218,8 @@ async function runVolumeJob() {
 const gj = globalThis as unknown as { __ptVolTimer?: NodeJS.Timeout };
 export function startVolumeJob() {
   if (gj.__ptVolTimer) return;
-  void runVolumeJob();
+  const fresh = vol.ready && vol.updatedAt && Date.now() - Date.parse(vol.updatedAt) < 60 * 60_000; // restored from the disk snapshot
+  if (!fresh) void runVolumeJob();
   gj.__ptVolTimer = setInterval(() => void runVolumeJob(), 60 * 60_000);
 }
 

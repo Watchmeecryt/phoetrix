@@ -63,7 +63,7 @@ async function backfill() {
     L.progress = 0;
     for (const m of markets) {
       let cursor: string | null = null;
-      for (let page = 0; page < 24; page++) {
+      for (let page = 0; page < 12; page++) {
         try {
           const r: { data: Record<string, unknown>[]; nextCursor?: string | null; hasMore?: boolean } = await phoenixBg(
             `/v1/trades/${encodeURIComponent(m.symbol)}/fills?limit=500${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
@@ -94,7 +94,8 @@ export function startLiqJob() {
   if (L.started) return;
   L.started = true;
   onFill((f) => add(f));
-  setTimeout(() => void backfill(), 150_000); // after the volume history job has a head start
+  const fresh = L.backfilledAt && Date.now() - Date.parse(L.backfilledAt) < 60 * 60_000; // restored from the disk snapshot
+  setTimeout(() => void backfill(), fresh ? 60 * 60_000 : 150_000); // after the volume history job has a head start
   setInterval(() => void backfill(), 60 * 60_000);
   setInterval(prune, 10 * 60_000);
 }
