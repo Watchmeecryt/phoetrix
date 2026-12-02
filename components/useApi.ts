@@ -1,0 +1,48 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+
+/** Fetch one of our own /api endpoints, optionally re-polling while the tab is visible. */
+export function useApi<T>(url: string | null, opts: { initial?: T; every?: number } = {}) {
+  const [data, setData] = useState<T | undefined>(opts.initial);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(!opts.initial && !!url);
+  const first = useRef(true);
+  useEffect(() => {
+    if (!url) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const run = async () => {
+      if (document.visibilityState === 'visible' || first.current) {
+        try {
+          const r = await fetch(url);
+          const j = await r.json();
+          if (!alive) return;
+          if (!r.ok) setError(j?.error || 'Could not load this data.');
+          else {
+            setData(j);
+            setError(null);
+          }
+        } catch {
+          if (alive) setError('Could not reach the server.');
+        } finally {
+          if (alive) setLoading(false);
+          first.current = false;
+        }
+      }
+      if (alive && opts.every) timer = setTimeout(run, opts.every);
+    };
+    if (opts.initial && first.current) {
+      first.current = false;
+      if (opts.every) timer = setTimeout(run, opts.every);
+    } else {
+      setLoading(true);
+      run();
+    }
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [url, opts.every]);
+  return { data, error, loading };
+}

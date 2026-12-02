@@ -1,0 +1,28 @@
+# Emberscope
+
+> Live analytics and risk dashboard for Phoenix perpetual futures on Solana. Read-only; all data comes from Phoenix's public API.
+
+## Pages
+- /: Pulse. 24h volume, open interest, volume history, open-interest leaders, market and funding heatmaps, gainers and losers.
+- /markets: Screener of every Phoenix market (price, 24h change, volume, open interest, funding, max leverage).
+- /live and /live/{SYMBOL}: Live trade tape, price chart and order book.
+- /funding?m={SYMBOL}: Funding rates, who pays, funding history.
+- /risk: Leverage distribution, liquidation-price clusters, positions near liquidation, market risk score, 24h liquidations, mark vs oracle price.
+- /leaderboard: Traders by profit, return or volume (24h, 7d, 30d, all time).
+- /trader/{WALLET}: Trader profile with risk card, profit chart, positions, trades, funding, closed positions, liquidations.
+- /versus?a={WALLET}&b={WALLET}: Two traders compared.
+
+## JSON API
+- /api/markets: all markets with live stats.
+- /api/pulse: exchange-wide KPIs and charts.
+- /api/funding/{SYMBOL}: funding history.
+- /api/candles/{SYMBOL}?tf=15m|1h|1d: price candles.
+- /api/book/{SYMBOL}: order book.
+- /api/tape?symbol={SYMBOL}: recent trades.
+- /api/leaderboard?window=1d|7d|30d|all&sort=pnl|roi|vol&page=N&q=PREFIX
+- /api/trader/{WALLET or name.sol}: trader profile.
+- /api/risk: risk scan and 24h liquidations.
+
+## Notes
+- Risk numbers come from Phoenix's own liquidation prices and margin for the largest and most active accounts; coverage is reported per market.
+- Liquidations are liquidation fills (LiquidateViaMarketOrder) from Phoenix's public trade feed.
