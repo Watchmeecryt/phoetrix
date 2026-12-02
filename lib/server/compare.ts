@@ -1,7 +1,7 @@
 import 'server-only';
 import { cached, extGet, peek, phoenixGet } from './cache';
 import { getMarkets } from './phoenix';
-import { VENUES, venueOrder, type VenueId } from '@/lib/venues';
+import { VENUES, venueOrder, buildSymbolResolver, stripSymbol, type VenueId } from '@/lib/venues';
 
 import type { BookMetrics, ComparePayload, FeeInfo, FundingGap, Lead, SharedMarket, VenueMarket, VenueSummary } from '@/lib/compareTypes';
 export type { BookMetrics, ComparePayload, FeeInfo, FundingGap, Lead, SharedMarket, VenueMarket, VenueSummary };
@@ -23,15 +23,7 @@ const HL_FEES: FeeInfo = { makerBps: 1.5, takerBps: 4.5, source: 'Hyperliquid do
 const LT_FEES: FeeInfo = { makerBps: 0, takerBps: 0, source: 'Lighter API (matches official docs, standard account)' };
 
 function canon(raw: string): string {
-  let s = raw.trim();
-  s = s.replace(/^(xyz:|cash:|flx:)/i, '');
-  s = s.replace(/[-_]PERP$/i, '').replace(/\/USDC$/i, '').replace(/\.US$/i, '');
-  s = s.replace(/-USDT-SWAP$|-USDC-SWAP$|-USD-SWAP$/i, '');
-  s = s.replace(/[-_]?USDT$|[-_]?USDC$|[-_]?USD1$|[-_]?USD$/i, '');
-  s = s.toUpperCase();
-  if (s === 'XAU' || s === 'XAUUSD') return 'GOLD';
-  if (s === 'WTIOIL' || s === 'WTIUSD' || s === 'CL') return 'WTI';
-  return s;
+  return stripSymbol(raw);
 }
 
 /** Convert a funding rate quoted for a fixed interval (CEX default 8h, as a fraction) into hourly and yearly percent. */
@@ -707,8 +699,8 @@ function buildLeads(rows: VenueMarket[]): Lead[] {
 }
 
 export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
-  const want = canon(symbol || 'BTC');
-  return cached(`compare:${want}`, 20_000, async () => {
+  const wantKey = canon(symbol || 'BTC');
+  return cached(`compare:${wantKey}`, 20_000, async () => {
     const packs = await Promise.all([
       safe(loadPhoenix()),
       safe(loadHyperliquid()),
@@ -724,7 +716,19 @@ export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
       safe(loadAster()),
       safe(loadParadex()),
     ]);
-    const all = packs.flatMap((p) => p ?? []);
+    // One market key per asset: Phoenix's own symbol wherever another venue lists the same asset.
+    const phoenixRows = packs[0] ?? [];
+    const resolve = buildSymbolResolver(phoenixRows.map((m) => m.native));
+    const want = resolve(symbol || 'BTC');
+    const phMark = new Map(phoenixRows.map((m) => [m.native, m.mark]));
+    const all: Listed[] = [];
+    for (const m of packs.flatMap((p) => p ?? [])) {
+      const key = m.venue === 'phoenix' ? m.native : resolve(m.native);
+      // Same ticker, different asset (an unrelated token called OPEN or BP): the price must agree with Phoenix's.
+      const ref = m.venue === 'phoenix' ? undefined : phMark.get(key);
+      if (ref && ref > 0 && m.mark > 0 && (m.mark / ref > 1.4 || m.mark / ref < 1 / 1.4)) continue;
+      all.push({ ...m, canon: key });
+    }
     const byCanon = new Map<string, Listed[]>();
     for (const m of all) {
       const arr = byCanon.get(m.canon) ?? [];
@@ -740,7 +744,7 @@ export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
       byCanon.set(m.canon, arr);
     }
     const logos = new Map<string, { name?: string; logo?: string | null; sector?: string }>();
-    for (const m of packs[0] ?? []) logos.set(m.canon, { name: m.name, logo: m.logo, sector: m.sector });
+    for (const m of phoenixRows) logos.set(m.native, { name: m.name, logo: m.logo, sector: m.sector });
 
     const shared: SharedMarket[] = [];
     for (const [sym, list] of byCanon) {

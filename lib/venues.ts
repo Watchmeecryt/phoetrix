@@ -38,3 +38,69 @@ export const VENUE_BY_ID = Object.fromEntries(VENUES.map((v) => [v.id, v])) as R
 export function venueOrder(id: VenueId) {
   return VENUES.findIndex((v) => v.id === id);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Symbol normalisation: one asset, one market key across every venue.
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Venue spellings that clearly mean the same asset as a Phoenix market. Keys and values are in
+ * stripped form (upper case, no quote suffix, no dex prefix; see stripSymbol). Each entry was
+ * checked against live prices; look-alikes that are a different instrument (XAUT, PAXG, STRC,
+ * SAMSUNGE, RAYSOL, Aster SHIELD*, Variational *-SWAP) are deliberately not listed.
+ */
+export const SYMBOL_ALIASES: Record<string, string> = {
+  // Stocks
+  ANTHROPIC: 'ANT', ANTH: 'ANT', ANTHROP: 'ANT',
+  // Commodities
+  XAU: 'GOLD', XAG: 'SILVER', WTI: 'WTIOIL', CL: 'WTIOIL',
+  // FX (Phoenix lists EURUSD, GBPUSD, USDJPY)
+  EURUSD: 'EUR', GBPUSD: 'GBP', JPY: 'USDJPY',
+  // Crypto that venues spell out in full, or quote per 1000 units
+  LIGHTER: 'LIT', PUMPFUN: 'PUMP', METEORA: 'MET', RAYDIUM: 'RAY', SKRS: 'SKR',
+};
+
+const QUOTE = '(?:USDT|USDC|USD1|USD)';
+const SUFFIXES: RegExp[] = [
+  /[-_]PERP$/,
+  /-(?:USDT|USDC|USD)-SWAP$/,
+  /\/USDC$/,
+  new RegExp(`[-_/]?${QUOTE}$`),
+  /\.US$/,
+  /_24_5$/,
+];
+
+/** Strip dex prefixes (xyz:, para:, io:, cash:, ...), quote/contract suffixes and share-class tags. */
+export function stripSymbol(raw: string): string {
+  let s = raw.trim().toUpperCase().replace(/^[A-Z0-9]+:/, '');
+  for (let pass = 0; pass < 5; pass++) {
+    let next = s;
+    for (const re of SUFFIXES) {
+      const t = next.replace(re, '');
+      // Never strip a symbol down to nothing; after the first pass keep at least 3 characters (EURUSD -> EUR).
+      if (t !== next && t.length >= (pass === 0 ? 1 : 3)) next = t;
+    }
+    if (next === s) break;
+    s = next;
+  }
+  const m = /^1000([A-Z0-9]+)$/.exec(s);
+  if (m) s = `K${m[1]}`;
+  return SYMBOL_ALIASES[s] ?? s;
+}
+
+/** Build a resolver that maps any venue's raw symbol to Phoenix's symbol when it is the same asset. */
+export function buildSymbolResolver(phoenixSymbols: string[]): (raw: string) => string {
+  const ph = new Map<string, string>();
+  for (const p of phoenixSymbols) ph.set(stripSymbol(p), p);
+  return (raw: string) => {
+    const s = stripSymbol(raw);
+    const hit = ph.get(s);
+    if (hit) return hit;
+    // Bybit tags some equities as <TICKER>STOCK.
+    if (s.endsWith('STOCK') && s.length > 5) {
+      const base = ph.get(s.slice(0, -5));
+      if (base) return base;
+    }
+    return s;
+  };
+}
