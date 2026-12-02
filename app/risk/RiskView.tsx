@@ -128,7 +128,7 @@ export function RiskView() {
                     <div className={`m ${current?.symbol === m.symbol ? 'on' : ''}`} onClick={() => setSel(m.symbol)}>{m.symbol}</div>
                     {m.bands.map((v, i) => (
                       <div key={i} className="c" title={`${m.symbol} · ${bandLabels[i]} · ${usd(v)}`} style={{ background: v ? `rgba(255, 122, 0, ${0.12 + 0.88 * Math.sqrt(v / heatMax)})` : 'var(--card-2)', color: v / heatMax > 0.35 ? '#000' : 'var(--muted)' }}>
-                        {v ? usd(v).replace('$', '') : ''}
+                        {v ? (v < 1000 ? '<1K' : usd(v).replace('$', '')) : ''}
                       </div>
                     ))}
                   </div>

@@ -1,5 +1,5 @@
 import 'server-only';
-import { phoenixGet } from './cache';
+import { phoenixBg } from './cache';
 import { normalizeFill, onFill } from './hub';
 import { getMarkets } from './phoenix';
 import type { Fill } from '../types';
@@ -36,7 +36,7 @@ async function backfill() {
       let cursor: string | null = null;
       for (let page = 0; page < 6; page++) {
         try {
-          const r: { data: Record<string, unknown>[]; nextCursor?: string | null; hasMore?: boolean } = await phoenixGet(
+          const r: { data: Record<string, unknown>[]; nextCursor?: string | null; hasMore?: boolean } = await phoenixBg(
             `/v1/trades/${encodeURIComponent(m.symbol)}/fills?limit=500${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
           );
           let oldest = Infinity;

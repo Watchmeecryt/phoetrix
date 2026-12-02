@@ -1,5 +1,5 @@
 import 'server-only';
-import { cached, phoenixGet } from './cache';
+import { cached, phoenixBg, phoenixGet } from './cache';
 import { ensureHub, hubStats, normalizeFill, seedTape, hubTape, hubBook, type RawStats } from './hub';
 import type { Book, Fill, LeaderEntry, MarketRow, VolumeSeries, Window } from '../types';
 import { distancePct, positionsFromState, type StateResp } from './risk';
@@ -147,14 +147,14 @@ async function runVolumeJob() {
     let loaded = 0;
     for (const m of markets) {
       try {
-        const candles = await phoenixGet<{ time: number; volumeQuote?: number }[]>(
+        const candles = await phoenixBg<{ time: number; volumeQuote?: number }[]>(
           `/v1/candles/${encodeURIComponent(m.symbol)}?timeframe=1d&limit=500`,
         );
         const days = new Map<number, number>();
         for (const c of candles) days.set(c.time, Number(c.volumeQuote ?? 0));
         vol.perSymbolDaily.set(m.symbol, days);
         await new Promise((r) => setTimeout(r, 1100));
-        const hc = await phoenixGet<{ time: number; volumeQuote?: number }[]>(`/v1/candles/${encodeURIComponent(m.symbol)}?timeframe=1h&limit=26`);
+        const hc = await phoenixBg<{ time: number; volumeQuote?: number }[]>(`/v1/candles/${encodeURIComponent(m.symbol)}?timeframe=1h&limit=26`);
         const hours = new Map<number, number>();
         for (const c of hc) hours.set(c.time, Number(c.volumeQuote ?? 0));
         vol.perSymbolHourly.set(m.symbol, hours);

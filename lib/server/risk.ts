@@ -1,5 +1,5 @@
 import 'server-only';
-import { phoenixGet } from './cache';
+import { phoenixBg } from './cache';
 import { getCatalog, getMarkets, loadLeadersPublic } from './phoenix';
 import { getLiquidations } from './liqs';
 
@@ -114,7 +114,7 @@ async function scan() {
       while (i < users.length) {
         const u = users[i++];
         try {
-          const st = await phoenixGet<StateResp>(`/v1/trader/state/${u}`);
+          const st = await phoenixBg<StateResp>(`/v1/trader/state/${u}`);
           const r = positionsFromState(st, dec);
           accounts++;
           positions.push(...r.positions);

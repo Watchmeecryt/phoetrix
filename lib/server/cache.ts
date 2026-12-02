@@ -66,3 +66,15 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
   inflight.set(key, p);
   return p;
 }
+
+// Background jobs (volume history, risk scan, liquidation backfill) share one paced lane so
+// together they stay around 2 requests a second and leave room for page requests.
+const lane = ((globalThis as unknown as { __esLane?: { next: number } }).__esLane ??= { next: 0 });
+const BG_GAP_MS = 450;
+export async function phoenixBg<T>(path: string, timeoutMs = 20000): Promise<T> {
+  const now = Date.now();
+  const slot = Math.max(now, lane.next);
+  lane.next = slot + BG_GAP_MS;
+  if (slot > now) await sleep(slot - now);
+  return phoenixGet<T>(path, timeoutMs);
+}
