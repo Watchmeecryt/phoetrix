@@ -72,7 +72,7 @@ const SUFFIXES: RegExp[] = [
 
 /** Strip dex prefixes (xyz:, para:, io:, cash:, ...), quote/contract suffixes and share-class tags. */
 export function stripSymbol(raw: string): string {
-  let s = raw.trim().toUpperCase().replace(/^[A-Z0-9]+:/, '');
+  let s = raw.trim().toUpperCase().replace(/^(?:[A-Z0-9]+:)+/, '');
   for (let pass = 0; pass < 5; pass++) {
     let next = s;
     for (const re of SUFFIXES) {

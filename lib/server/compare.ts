@@ -122,7 +122,7 @@ async function loadHyperliquid(): Promise<Listed[]> {
         const c = ctxs[i] ?? {};
         const mark = num(c.markPx);
         if (!(mark > 0)) continue;
-        const native = prefix ? `${prefix}:${u.name}` : u.name;
+        const native = prefix && !u.name.includes(':') ? `${prefix}:${u.name}` : u.name; // dex markets already come back as dex:NAME
         const fund = c.funding != null ? num(c.funding) : null; // fraction per hour
         const hourly = fund == null ? null : fund * 100;
         out.push({
