@@ -9,7 +9,11 @@
 - /rwa: Stocks, ETFs, commodities and FX markets.
 - /funding: Funding history across markets, yearly funding by market, pressure map, carry ladder, funding board.
 - /open-interest: Open interest history, share, by market, cap usage.
-- /compare: Phoenix against other on-chain perp venues and centralized exchanges on a shared market: Phoenix rank for open interest, volume and funding, share bars, funding leaderboard and spread, assets where Phoenix funding differs most, venue cards, collapsed order-book and fee detail.
+- /compare: Phoenix against other on-chain perp venues and centralized exchanges on a shared market: Phoenix rank for open interest, volume and funding, share bars, funding leaderboard and spread, assets where Phoenix funding differs most, venue cards, order-book depth, fees and every figure, plus a share-card button and an alert shortcut.
+- /wins: Where Phoenix wins. Markets where Phoenix is first or in the top 3 for cheapest funding (longs and shorts), tightest spread, open interest and volume, with category filters.
+- /share: Phoenix market share. Phoenix's share of open interest and volume across the venues, recorded hourly, plus Phoenix's own daily history.
+- /alerts: Telegram alerts. Bring your own bot; get a message with a chart and Trade button for funding gaps, lowest price, best funding, or Phoenix becoming #1.
+- /api-docs: API documentation with examples.
 - /live: Live trade tape.
 - /traders: Activity, profitability, leverage by side, leaders, biggest books, full leaderboard.
 - /trader/{WALLET}: Trader profile with risk card, PnL chart (5m to 1d buckets), positions, trades, funding, closed positions, liquidations.
@@ -34,8 +38,20 @@
 - /api/volumes?symbols=A,B or ?day=MS: per-market daily volume.
 - /api/liquidations, /api/liqmap/{SYMBOL}: liquidations and liquidation map.
 - /api/compare?symbol={SYMBOL}: cross-venue figures for one market.
+- /api/v1/compare?symbol={SYMBOL}: the same, as a stable documented shape with Phoenix ranks (CORS open, cached, ETag).
+- /api/v1/wins?category=&metric=&top=1|3&limit=&offset=: markets where Phoenix ranks first or top 3. metric is fundLong, fundShort, spread, oi or volume.
+- /api/v1/share-history?symbol=&since=: Phoenix share of open interest and volume over time, hourly from the day collection started.
+- /api/card?symbol={SYMBOL}: branded PNG card of Phoenix's ranks on a market.
 - /api/traders, /api/flows, /api/analytics, /api/global, /api/funding-multi?symbols=A,B
 
 ## Notes
 - Risk numbers come from Phoenix's own liquidation prices and margin for the largest and most active accounts; coverage is reported per market.
 - Liquidations are liquidation fills (LiquidateViaMarketOrder) from Phoenix's public trade feed.
+
+## Examples
+Set PHOETRIX_URL to the address of the deployment, then:
+- curl -s "$PHOETRIX_URL/api/v1/compare?symbol=SOL"
+- curl -s "$PHOETRIX_URL/api/v1/wins?category=Stocks&metric=fundLong&top=1&limit=10"
+- curl -s "$PHOETRIX_URL/api/v1/share-history?symbol=BTC"
+- curl -s -o btc.png "$PHOETRIX_URL/api/card?symbol=BTC"
+Ranks: 1 is best. Funding is percent per year; spread and fees are basis points; money is US dollars; times are ISO 8601 UTC.

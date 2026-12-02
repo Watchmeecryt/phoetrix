@@ -86,9 +86,46 @@ Phoenix versus other on-chain perp venues (Hyperliquid, Lighter, Extended, Varia
 - **Funding spread**: the venue to go long on (lowest funding), the venue to go short on (highest) and the yearly gap.
 - **Where Phoenix funding differs most**: a paginated table of assets where Phoenix's yearly funding is furthest from another venue's.
 - **Venue cards** with logo, official X account, volume, open interest and market count.
+- **Share card** and **Set an alert** buttons for the selected market.
 - **Order book depth, fees and all figures** (open section): order-book depth, spread, slippage, published base-tier maker/taker fees and every figure.
 
 Open interest is converted to US dollars; funding is annualised from each venue's own interval (1h or 8h). Variational's open interest is its traders' long plus short positions. Aster's open interest is fetched per market, so its venue total is left blank. Order books and fees are shown only where a venue provides them. All venue calls go through the server API with a 60-second cache.
+
+### 🏆 Where Phoenix wins (`/wins`)
+
+Every market where Phoenix is first, or second or third, against the other venues. Five measures per market: **cheapest funding for longs**, **best funding for shorts**, **tightest spread**, **open interest** and **volume**. Slim full-width rows with a rank badge per measure (orange when Phoenix is #1, outlined for #2 and #3, hover to see who leads), a Trade link to the market on Phoenix, category filters (Crypto, Stocks, ETFs, Commodities, FX), a measure filter, a "#1 only / Top 3" switch and 8 rows per page. Funding is annualised so venues with hourly and 8-hourly rates compare fairly. Spread needs a live order book from every venue, so it is measured on the 12 busiest markets and refreshed every few minutes; other markets show a dash. A "How to read this" panel explains every rank.
+
+### 📉 Phoenix market share (`/share`)
+
+Phoenix's share of open interest and volume across the 13 compare venues, with a point recorded about every hour, for all markets together and for the five busiest shared markets. The chart starts the moment recording starts and says **"collecting since …"**; nothing earlier is made up. Below it, a clearly labelled **Phoenix-only** chart shows Phoenix's own real daily volume and open interest from its public exchange stats (not a share). History is stored in `CACHE_DIR`, so it survives redeploys. Times are shown in your timezone.
+
+### 🖼️ Share cards
+
+A **Share card** button on the compare page and on every market page opens a branded 1200×675 PNG (Phoetrix logo, the market, Phoenix's rank for open interest, volume and funding, price, funding, spread and fee). Download it, copy it to the clipboard, or open a ready-made X post. The same image is available at `/api/card?symbol=BTC`.
+
+### 🔔 Telegram alerts (`/alerts`)
+
+Bring your own bot: a guided four-step setup. (1) Create a bot with @BotFather and paste its token; (2) message your bot and Phoetrix detects your chat on its own; (3) choose alerts per market; (4) switch them on. Five kinds of alert, any mix on any Phoenix market (up to 10):
+
+- **Funding gap** above a level you set (% a year) between Phoenix and any other venue.
+- **Cheapest price**: Phoenix has the lowest price of all venues, by at least a number of basis points.
+- **Best funding for longs** and **best funding for shorts**: Phoenix becomes #1.
+- **Phoenix becomes #1** for spread, open interest or volume.
+
+Each alert is a formatted message with a **chart image** (venues side by side, Phoenix in orange), a **Trade on Phoenix** button that opens that market, and a **View on Phoetrix** button. Every alert has its own cooldown (15 minutes to 24 hours); "becomes best" alerts fire once when Phoenix gets there. A "How it works" button on the page explains it all.
+
+Your bot token is stored only on the server (in `CACHE_DIR/alerts.json`, mode 600), is never sent back to the browser, and is never logged. You can delete a setup at any time and the token is erased. Requests that carry tokens are rate limited per IP.
+
+### 🔌 API (`/api-docs`)
+
+Free JSON endpoints for agents and scripts, no key needed, CORS open, cached with `Cache-Control` and `ETag` (a repeat call can be a tiny `304`): `/api/v1/compare?symbol=`, `/api/v1/wins` and `/api/v1/share-history`. The docs page has copy-ready `curl` examples; `public/llms.txt` and `AGENTS.md` describe them for AI agents.
+
+```bash
+export PHOETRIX_URL=https://your-phoetrix-host
+curl -s "$PHOETRIX_URL/api/v1/compare?symbol=SOL"
+curl -s "$PHOETRIX_URL/api/v1/wins?category=Stocks&metric=fundLong&top=1&limit=10"
+curl -s "$PHOETRIX_URL/api/v1/share-history?symbol=BTC"
+```
 
 ### 💰 Fees & TVL (`/fees`)
 
@@ -114,6 +151,10 @@ Most panels have a camera button that saves a snapshot of that chart, with the P
 | `/dashboard` | Overview |
 | `/markets`, `/markets/[symbol]` | Screener and market pages |
 | `/compare` | Cross-exchange comparison (on-chain and centralized) |
+| `/wins` | Where Phoenix wins: markets where it leads on funding, spread, open interest or volume |
+| `/share` | Phoenix market share over time |
+| `/alerts` | Telegram alerts (bring your own bot) |
+| `/api-docs` | API documentation |
 | `/rwa` | Stocks, ETFs, commodities and FX |
 | `/funding` | Funding and carry |
 | `/open-interest` | Open interest |
@@ -196,7 +237,7 @@ Copy `.env.example` to `.env` if you want to change the defaults. All are option
 | `PHOENIX_WS_URL` | `wss://perp-api.phoenix.trade/v1/ws` | Phoenix WebSocket |
 | `SOLANA_RPC_URL` | public mainnet RPC | `.sol` name lookups |
 | `SITE_URL` | — | Absolute URL for social preview images |
-| `CACHE_DIR` | `./data-cache` | Where the cache snapshot is persisted (use a volume) |
+| `CACHE_DIR` | `./data-cache` | Where the cache snapshot, share history and alert setups are persisted (use a volume) |
 
 ## Deploy
 
@@ -208,7 +249,10 @@ Copy `.env.example` to `.env` if you want to change the defaults. All are option
 app/                 pages and /api routes
 components/          shell, charts, tables, wallet, trader parts
 lib/fmt.ts           number and date formatting
-lib/server/          Phoenix client, cache, WebSocket hub, jobs (volume, leaderboard, risk, liquidations)
+lib/server/          Phoenix client, cache, WebSocket hub, jobs (volume, leaderboard, risk, liquidations), compare, board (wins), share history, Telegram alerts
+app/api/v1/          public JSON API
+app/api/card/        share-card and alert-chart images (next/og)
+AGENTS.md            notes and curl examples for AI agents
 instrumentation.ts   starts the background jobs
 public/              icons, social image, llms.txt
 ```
@@ -218,6 +262,8 @@ public/              icons, social image, llms.txt
 - Phoenix's public trade feed carries no wallet, so the liquidation tape cannot show who was liquidated (and so has no avatars); positions-at-risk tables do.
 - Fees paid and funding net on Versus cover the last 200 fills and 200 funding payments Phoenix returns per wallet; win rate covers the last 100 closed positions.
 
+- Telegram alerts need no server-side bot: each person brings their own. The alert check runs every couple of minutes, so alerts can arrive a few minutes after a level is crossed.
+- Market-share history starts when recording starts; it is not back-filled.
 - Risk figures cover the scanned accounts, not every account on Phoenix. Coverage is shown next to every market.
 - All-time volume starts at Phoenix's public launch and is summed from daily candles.
 - Funding rates are shown exactly as Phoenix reports them.
