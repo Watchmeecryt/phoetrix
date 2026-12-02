@@ -300,14 +300,18 @@ const BN_HOSTS = [
   'https://fapi1.binance.com',
   'https://fapi2.binance.com',
   'https://fapi3.binance.com',
-  'https://data-api.binance.vision',
 ];
+let bnHost: string | null = null;
 
 async function bnGet<T>(path: string): Promise<T> {
+  const hosts = bnHost ? [bnHost, ...BN_HOSTS.filter((h) => h !== bnHost)] : BN_HOSTS;
   let last: unknown = null;
-  for (const host of BN_HOSTS) {
-    try { return await extGet<T>(`${host}${path}`, undefined, 15000); }
-    catch (e) { last = e; }
+  for (const host of hosts) {
+    try {
+      const v = await extGet<T>(`${host}${path}`, undefined, 7000);
+      bnHost = host;
+      return v;
+    } catch (e) { last = e; }
   }
   throw last instanceof Error ? last : new Error('Binance public API unreachable');
 }

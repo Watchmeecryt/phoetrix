@@ -629,7 +629,7 @@ a.rv-row:hover { background: var(--hover); }
 .land-move b { flex: 1; }
 .land-tile { position: relative; display: flex; flex-direction: column; justify-content: space-between; padding: 18px 18px 16px; text-decoration: none; color: inherit; min-height: 200px; }
 .land-metric { aspect-ratio: 1; min-height: 200px; }
-.land-tile .v { font-size: clamp(26px, 3vw, 42px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; font-family: var(--font-mono), monospace; }
+.land-tile .v { font-size: clamp(26px, 3vw, 42px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; font-family: var(--font-mono), monospace; white-space: nowrap; }
 .land-go { border: 2px solid var(--primary); }
 .land-go .v, .land-trade .v { font-family: inherit; font-size: clamp(22px, 2.2vw, 32px); letter-spacing: -0.03em; }
 .land-tile:hover { border-color: var(--primary); }
