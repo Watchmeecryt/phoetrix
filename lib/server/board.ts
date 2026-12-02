@@ -22,7 +22,7 @@ const SPREAD_MARKETS = 12;
 
 /** Live spread ranks for the busiest markets (needs one order book per venue, so only a few markets). */
 export async function getSpreadRanks(): Promise<SpreadMap> {
-  return cached('board:spreads', 10 * 60_000, async () => {
+  return cached('board:spreads', 5 * 60_000, async () => {
     const g = await loadGrouped();
     const top = [...g.byCanon.entries()]
       .filter(([sym, list]) => list.some((m) => m.venue === 'phoenix') && new Set(list.map((m) => m.venue)).size >= 4)
@@ -37,6 +37,7 @@ export async function getSpreadRanks(): Promise<SpreadMap> {
         if (r) out[sym] = { rank: r.rank, of: r.of, leader: r.leader, bps: r.value };
       } catch { /* skip this market this round */ }
     }
+    if (!Object.keys(out).length) throw new Error('no spreads yet'); // never keep an empty result
     return out;
   }, 6 * 3600_000);
 }

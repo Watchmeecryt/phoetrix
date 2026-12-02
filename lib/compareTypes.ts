@@ -4,9 +4,10 @@ export type FeeInfo = { makerBps: number; takerBps: number; source: string };
 export type BookMetrics = {
   mid: number;
   spreadBps: number;
-  depth10: number;
-  depth25: number;
-  depth50: number;
+  /** Notional within ±10/25/50 bps of mid; null where the venue publishes no order book (quote-based venues). */
+  depth10: number | null;
+  depth25: number | null;
+  depth50: number | null;
   slip10k: number | null;
   slip100k: number | null;
   slip1m: number | null;
@@ -24,6 +25,8 @@ export type VenueMarket = {
   longOiUsd?: number | null;
   shortOiUsd?: number | null;
   book?: BookMetrics | null;
+  /** Short plain note about how this venue's book or quotes should be read. */
+  bookNote?: string | null;
 };
 export type SharedMarket = {
   symbol: string;

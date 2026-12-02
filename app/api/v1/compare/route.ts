@@ -34,7 +34,7 @@ export async function GET(req: Request) {
       venues: rows.map((r) => ({
         id: r.venue, name: VENUE_BY_ID[r.venue].name, nativeSymbol: r.native, markPrice: r.mark,
         volume24hUsd: r.volume24h, openInterestUsd: r.oiUsd, fundingYearlyPct: r.fundingYearly, fundingHourlyPct: r.fundingHourly,
-        spreadBps: r.book?.spreadBps ?? null, takerFeeBps: r.fees?.takerBps ?? null, makerFeeBps: r.fees?.makerBps ?? null,
+        spreadBps: r.book?.spreadBps ?? null, takerFeeBps: r.fees?.takerBps ?? null, makerFeeBps: r.fees?.makerBps ?? null, feeSource: r.fees?.source ?? null, slippage100kBps: r.book?.slip100k ?? null, note: r.bookNote ?? null,
       })),
       notListedOn: c.notListed,
       markets: c.markets.map((m) => m.symbol),

@@ -106,13 +106,18 @@ export function CompareView({ initial, symbolParam }: { initial: ComparePayload 
   const cost = (r: VenueMarket, slip: number | null | undefined, size: number) => slip == null || !r.fees ? null : size * (r.fees.takerBps + slip) / 10_000;
   const c100Best = bestOf(rows, (r) => cost(r, r.book?.slip100k, 100_000), 'min');
   const bookRows = rows.filter((r) => r.book);
+  const quoteOnly = (r: VenueMarket) => !!r.book && r.book.depth25 == null;
+  const noted = rows.filter((r) => r.bookNote);
+  const dep = (r: VenueMarket, v: number | null | undefined) => (v != null ? usd(v) : quoteOnly(r) ? <span className="muted" title={r.bookNote ?? ''}>Quotes only</span> : '—');
+  const slip = (r: VenueMarket, v: number | null | undefined) => (v != null ? `${bps(v)} bps` : quoteOnly(r) ? <span className="muted" title={r.bookNote ?? ''}>Quotes only</span> : '—');
   const depthData = (['10', '25', '50'] as const).map((band) => {
     const row: Record<string, string | number> = { name: `±${band} bps` };
-    for (const r of bookRows) row[r.venue] = r.book![`depth${band}`];
+    for (const r of bookRows) { const v = r.book![`depth${band}`]; if (v != null) row[r.venue] = v; }
     return row;
   });
-  const depthSeries = bookRows.map((r) => ({ key: r.venue, name: VENUE_BY_ID[r.venue].name, color: VENUE_BY_ID[r.venue].color }));
-  const spreadBars = bookRows.map((r) => ({ name: VENUE_BY_ID[r.venue].name, value: r.book!.spreadBps, color: VENUE_BY_ID[r.venue].color }));
+  const depthSeries = bookRows.filter((r) => r.book!.depth25 != null).map((r) => ({ key: r.venue, name: VENUE_BY_ID[r.venue].name, color: VENUE_BY_ID[r.venue].color }));
+  const wide = bookRows.filter((r) => r.book!.spreadBps > 1000);
+  const spreadBars = bookRows.filter((r) => r.book!.spreadBps <= 1000).map((r) => ({ name: VENUE_BY_ID[r.venue].name, value: r.book!.spreadBps, color: VENUE_BY_ID[r.venue].color }));
 
   const ph = rows.find((r) => r.venue === 'phoenix');
   const rkOi = rankOf(rows, 'phoenix', (r) => r.oiUsd);
@@ -301,15 +306,17 @@ export function CompareView({ initial, symbolParam }: { initial: ComparePayload 
                       <tr key={r.venue}>
                         <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Name id={r.venue} /></span></td>
                         <Cell win={r.venue === sprBest}>{r.book ? `${bps(r.book.spreadBps)} bps` : '—'}</Cell>
-                        <td className="r">{r.book ? usd(r.book.depth10) : '—'}</td>
-                        <Cell win={r.venue === d25Best}>{r.book ? usd(r.book.depth25) : '—'}</Cell>
-                        <td className="r">{r.book ? usd(r.book.depth50) : '—'}</td>
+                        <td className="r">{r.book ? dep(r, r.book.depth10) : '—'}</td>
+                        <Cell win={r.venue === d25Best}>{r.book ? dep(r, r.book.depth25) : '—'}</Cell>
+                        <td className="r">{r.book ? dep(r, r.book.depth50) : '—'}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
               {spreadBars.length ? <div style={{ marginTop: 12 }}><CatBars height={180} fmt={(v) => `${v.toFixed(2)} bps`} data={spreadBars} colorBy={(_, i) => spreadBars[i]?.color} /></div> : null}
+              {wide.map((r) => <p key={`w-${r.venue}`} className="src-note"><b>{VENUE_BY_ID[r.venue].name}:</b> its book is too sparse to chart ({bps(r.book!.spreadBps)} bps wide), so it is left off the bars.</p>)}
+              {noted.map((r) => <p key={r.venue} className="src-note"><b>{VENUE_BY_ID[r.venue].name}:</b> {r.bookNote}</p>)}
             </>
           )}
         </Panel>
@@ -339,9 +346,9 @@ export function CompareView({ initial, symbolParam }: { initial: ComparePayload 
                     <tr key={r.venue}>
                       <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Name id={r.venue} /></span></td>
                       <td className="r" title={r.fees?.source}>{r.fees ? <>{bps(r.fees.makerBps)} / {bps(r.fees.takerBps)} <Tip text={r.fees.source} /></> : '—'}</td>
-                      <td className="r">{r.book?.slip10k != null ? `${bps(r.book.slip10k)} bps` : '—'}</td>
+                      <td className="r">{r.book ? slip(r, r.book.slip10k) : '—'}</td>
                       <td className="r">{r.book?.slip100k != null ? `${bps(r.book.slip100k)} bps` : '—'}</td>
-                      <td className="r">{r.book?.slip1m != null ? `${bps(r.book.slip1m)} bps` : '—'}</td>
+                      <td className="r">{r.book ? slip(r, r.book.slip1m) : '—'}</td>
                       <Cell win={r.venue === c100Best}>{c == null ? '—' : usd(c)}</Cell>
                     </tr>
                   );
@@ -350,6 +357,7 @@ export function CompareView({ initial, symbolParam }: { initial: ComparePayload 
             </table>
           </div>
           <p className="src-note">Fees are labelled with their source. Slippage is versus mid, in basis points.</p>
+          {noted.map((r) => <p key={r.venue} className="src-note"><b>{VENUE_BY_ID[r.venue].name}:</b> {r.bookNote}</p>)}
         </Panel>
       </div>
 
@@ -377,7 +385,7 @@ export function CompareView({ initial, symbolParam }: { initial: ComparePayload 
                   <Cell win={r.venue === volBest}>{usd(r.volume24h)}</Cell>
                   <Cell win={r.venue === oiBest}>{usd(r.oiUsd)}</Cell>
                   <Cell win={r.venue === sprBest}>{r.book ? `${bps(r.book.spreadBps)} bps` : '—'}</Cell>
-                  <Cell win={r.venue === d25Best}>{r.book ? usd(r.book.depth25) : '—'}</Cell>
+                  <Cell win={r.venue === d25Best}>{r.book ? dep(r, r.book.depth25) : '—'}</Cell>
                   <td className="r" title={r.fees?.source}>{r.fees ? <>{bps(r.fees.takerBps)} bps <Tip text={r.fees.source} /></> : '—'}</td>
                   <Cell win={r.venue === c100Best}>{cost(r, r.book?.slip100k, 100_000) == null ? '—' : usd(cost(r, r.book?.slip100k, 100_000)!)}</Cell>
                   <td className={`r ${r.fundingYearly == null ? '' : r.fundingYearly >= 0 ? 'up' : 'down'}`}>{yr(r.fundingYearly)}</td>

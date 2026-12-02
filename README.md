@@ -89,7 +89,7 @@ Phoenix versus other on-chain perp venues (Hyperliquid, Lighter, Extended, Varia
 - **Share card** and **Set an alert** buttons for the selected market.
 - **Order book depth, fees and all figures** (open section): order-book depth, spread, slippage, published base-tier maker/taker fees and every figure.
 
-Open interest is converted to US dollars; funding is annualised from each venue's own interval (1h or 8h). Variational's open interest is its traders' long plus short positions. Aster's open interest is fetched per market, so its venue total is left blank. Order books and fees are shown only where a venue provides them. All venue calls go through the server API with a 60-second cache.
+Open interest is converted to US dollars; funding is annualised from each venue's own interval (1h or 8h). Variational's open interest is its traders' long plus short positions. Aster's open interest is fetched per market, so its venue total is left blank. Order books come from each venue's public order-book endpoint, fetched for the selected market only and cached for a few seconds. Fees are each venue's published base-tier maker/taker rates, with the source labelled (Aster's taker rate depends on the market group; Paradex shows the Retail rate). Variational is quote-based (RFQ) with no order book, so it shows its quoted spread and $100k cost and a short note in place of depth. Pacifica's public book has only the 10 best levels per side, so deep slippage can read blank. All venue calls go through the server API with a 60-second cache.
 
 ### 🏆 Where Phoenix wins (`/wins`)
 

@@ -11,6 +11,9 @@ const LT = 'https://mainnet.zklighter.elliot.ai/api/v1';
 const EX = 'https://api.starknet.extended.exchange/api/v1';
 const VAR = 'https://omni-client-api.prod.ap-northeast-1.variational.io/metadata/v2/stats';
 const RISE = 'https://api.rise.trade/v1/markets';
+const RISE_BOOK = 'https://api.rise.trade/v1/orderbook';
+const PAC_BOOK = 'https://api.pacifica.fi/api/v1/book';
+const PDX_BOOK = 'https://api.prod.paradex.trade/v1/orderbook';
 const PAC = 'https://api.pacifica.fi/api/v1/info/prices';
 const BP = 'https://api.backpack.exchange/api/v1';
 const AS = 'https://fapi.asterdex.com/fapi/v1';
@@ -34,6 +37,19 @@ function fromIntervalFrac(rateFrac: number, intervalHours = 8) {
 
 const BN_FEES: FeeInfo = { makerBps: 2, takerBps: 5, source: 'Binance USD-M futures fee schedule, base tier (regular user)' };
 const BB_FEES: FeeInfo = { makerBps: 2, takerBps: 5.5, source: 'Bybit trading fee structure, base tier (VIP 0)' };
+const VAR_FEES: FeeInfo = { makerBps: 0, takerBps: 0, source: 'Variational docs: no trading fees; the liquidity provider earns the bid/ask spread instead' };
+const RISE_FEES: FeeInfo = { makerBps: 1, takerBps: 3, source: 'RISEx docs, Tier 1 (rolling 14-day volume under $5M)' };
+const PAC_FEES: FeeInfo = { makerBps: 1.5, takerBps: 4, source: 'Pacifica docs, Tier 1 perpetual fees ($0 volume)' };
+const BP_FEES: FeeInfo = { makerBps: 2, takerBps: 5, source: 'Backpack docs, Tier 1 futures fees' };
+const PDX_FEES: FeeInfo = { makerBps: 0, takerBps: 0, source: 'Paradex docs, Retail (web app) orders. API/Pro orders pay 0.5 bps maker and from 4.5 bps taker' };
+const AS_GROUP_B = new Set(['AEONUSDT', 'ASTEROIDUSDT', 'AVLUSDT', 'BAYUSDT', 'BASECATUSDT', 'CARDSUSDT', 'CATEUSDT', 'DELTAUSDT', 'FONEUSDT', 'MEMEUSDT', 'MARSCOINUSDT', 'NESUSDT', 'OUSDT', 'OKBUSDT', 'PREDICTUSDT', 'PUNDIAIUSDT', 'RTXUSDT', '1000NEXUSDT', 'B3USDT', 'BLENDUSDT', 'PENGUINUSDT', 'SKHYNIXUSDT']);
+function asterFees(native: string, rwa: boolean): FeeInfo {
+  if (rwa) return { makerBps: 0, takerBps: 1.25, source: 'Aster docs, RWA perpetuals (flat 1.25 bps taker, 0 maker)' };
+  if (AS_GROUP_B.has(native)) return { makerBps: 0, takerBps: 10, source: 'Aster docs, Crypto Group B, base VIP tier' };
+  return { makerBps: 0, takerBps: 4, source: 'Aster docs, Crypto General, base VIP tier' };
+}
+const VAR_NOTE = 'Variational is quote-based (RFQ): it publishes bid and ask prices for $1k and $100k trades instead of an order book. The spread and $100k cost come from those quotes; depth and the $10k and $1M figures are not published.';
+const PAC_NOTE = 'Pacifica’s public book shows only the 10 best levels on each side, so depth can read low, and a blank slippage means those levels could not fill the size.';
 const OK_FEES: FeeInfo = { makerBps: 2, takerBps: 5, source: 'OKX fees, base tier (regular user)' };
 
 function num(v: unknown): number {
@@ -480,6 +496,7 @@ type VarListing = {
   ticker?: string; contract_type?: string; name?: string; mark_price?: string;
   volume_24h?: string; open_interest?: { long_open_interest?: string; short_open_interest?: string };
   funding?: { last?: { annualized_rate?: string } | null; interval_seconds?: number } | null;
+  quotes?: { base?: { bid?: string; ask?: string }; size_1k?: { bid?: string; ask?: string }; size_100k?: { bid?: string; ask?: string } };
 };
 
 /** Variational: one public call lists every market. OI is trader long + short, which counts each position once. */
@@ -499,14 +516,14 @@ async function loadVariational(): Promise<Listed[]> {
         venue: 'variational', canon: canon(m.ticker), native: m.ticker, mark,
         volume24h: num(m.volume_24h), oiUsd: longOi + shortOi,
         fundingHourly: yearly == null ? null : yearly / YEAR_H, fundingYearly: yearly,
-        fees: null, isRwa: false, extra: { longOi, shortOi },
+        fees: VAR_FEES, isRwa: false, extra: { longOi, shortOi, quotes: m.quotes },
       });
     }
     return out;
   });
 }
 
-type RiseMkt = { display_name?: string; active?: boolean; last_price?: string; mark_price?: string; quote_volume_24h?: string; open_interest?: string; current_funding_rate?: string; funding_interval?: string };
+type RiseMkt = { market_id?: string; display_name?: string; active?: boolean; last_price?: string; mark_price?: string; quote_volume_24h?: string; open_interest?: string; current_funding_rate?: string; funding_interval?: string };
 
 /** RISEx: one call. OI is in base units, funding is per its own interval (1h). */
 async function loadRisex(): Promise<Listed[]> {
@@ -519,7 +536,7 @@ async function loadRisex(): Promise<Listed[]> {
       if (!native || m.active === false || !(mark > 0)) continue;
       const hours = num(m.funding_interval) / 3.6e12 || 1;
       const f = m.current_funding_rate != null ? perInterval(num(m.current_funding_rate), hours) : { fundingHourly: null, fundingYearly: null };
-      out.push({ venue: 'risex', canon: canon(native), native, mark, volume24h: num(m.quote_volume_24h), oiUsd: num(m.open_interest) * mark, ...f, fees: null, isRwa: false });
+      out.push({ venue: 'risex', canon: canon(native), native, mark, volume24h: num(m.quote_volume_24h), oiUsd: num(m.open_interest) * mark, ...f, fees: RISE_FEES, isRwa: false, extra: { marketId: m.market_id } });
     }
     return out;
   });
@@ -538,7 +555,7 @@ async function loadPacifica(): Promise<Listed[]> {
       // Spot pairs such as SOL-USDC share this feed; keep perps only.
       if (!native || native.includes('-') || !(mark > 0)) continue;
       const f = m.funding != null ? perInterval(num(m.funding), 1) : { fundingHourly: null, fundingYearly: null };
-      out.push({ venue: 'pacifica', canon: canon(native), native, mark, volume24h: num(m.volume_24h), oiUsd: num(m.open_interest) * mark, ...f, fees: null, isRwa: false });
+      out.push({ venue: 'pacifica', canon: canon(native), native, mark, volume24h: num(m.volume_24h), oiUsd: num(m.open_interest) * mark, ...f, fees: PAC_FEES, isRwa: false });
     }
     return out;
   });
@@ -560,7 +577,7 @@ async function loadBackpack(): Promise<Listed[]> {
       const mark = num(m.markPrice);
       if (!(mark > 0)) continue;
       const f = m.fundingRate != null ? perInterval(num(m.fundingRate), 1) : { fundingHourly: null, fundingYearly: null };
-      out.push({ venue: 'backpack', canon: canon(m.symbol), native: m.symbol, mark, volume24h: vol.get(m.symbol) ?? 0, oiUsd: (oiBy.get(m.symbol) ?? 0) * mark, ...f, fees: null, isRwa: false });
+      out.push({ venue: 'backpack', canon: canon(m.symbol), native: m.symbol, mark, volume24h: vol.get(m.symbol) ?? 0, oiUsd: (oiBy.get(m.symbol) ?? 0) * mark, ...f, fees: BP_FEES, isRwa: false });
     }
     return out;
   });
@@ -582,7 +599,7 @@ async function loadAster(): Promise<Listed[]> {
       const mark = num(m.markPrice);
       if (!(mark > 0)) continue;
       const f = m.lastFundingRate != null ? perInterval(num(m.lastFundingRate), hrs.get(m.symbol) ?? 8) : { fundingHourly: null, fundingYearly: null };
-      out.push({ venue: 'aster', canon: canon(m.symbol), native: m.symbol, mark, volume24h: vol.get(m.symbol) ?? 0, oiUsd: 0, ...f, fees: null, isRwa: false, extra: { oiPending: true } });
+      out.push({ venue: 'aster', canon: canon(m.symbol), native: m.symbol, mark, volume24h: vol.get(m.symbol) ?? 0, oiUsd: 0, ...f, fees: asterFees(m.symbol, false), isRwa: false, extra: { oiPending: true } });
     }
     return out;
   });
@@ -610,10 +627,57 @@ async function loadParadex(): Promise<Listed[]> {
       if (!(mark > 0)) continue;
       const hours = (m.funding_interval_minutes ?? 480) / 60;
       const f = m.funding_rate != null ? perInterval(num(m.funding_rate), hours) : { fundingHourly: null, fundingYearly: null };
-      out.push({ venue: 'paradex', canon: canon(native), native, mark, volume24h: num(m.volume_24h), oiUsd: num(m.open_interest) * mark, ...f, fees: null, isRwa: false });
+      out.push({ venue: 'paradex', canon: canon(native), native, mark, volume24h: num(m.volume_24h), oiUsd: num(m.open_interest) * mark, ...f, fees: PDX_FEES, isRwa: false });
     }
     return out;
   });
+}
+
+type Px = { px: number; qty: number };
+const pairs = (rows: unknown, px = 0, qty = 1): Px[] => (Array.isArray(rows) ? rows : []).map((r) => ({ px: num(r[px]), qty: num(r[qty]) })).filter((l) => l.px > 0 && l.qty > 0);
+const objs = (rows: unknown, p: string, q: string): Px[] => (Array.isArray(rows) ? rows : []).map((r) => ({ px: num((r as Record<string, unknown>)[p]), qty: num((r as Record<string, unknown>)[q]) })).filter((l) => l.px > 0 && l.qty > 0);
+
+async function bookRisex(marketId: string): Promise<BookMetrics | null> {
+  return cached(`compare-book:rise:${marketId}`, 8_000, async () => {
+    const r = await extGet<{ data?: { bids?: unknown; asks?: unknown } }>(`${RISE_BOOK}?market_id=${encodeURIComponent(marketId)}&limit=250`);
+    return bookMetrics(objs(r.data?.bids, 'price', 'quantity'), objs(r.data?.asks, 'price', 'quantity'));
+  });
+}
+async function bookPacifica(symbol: string): Promise<BookMetrics | null> {
+  return cached(`compare-book:pac:${symbol}`, 8_000, async () => {
+    const r = await extGet<{ data?: { l?: unknown[][] } }>(`${PAC_BOOK}?symbol=${encodeURIComponent(symbol)}`);
+    const [bids, asks] = r.data?.l ?? [];
+    return bookMetrics(objs(bids, 'p', 'a'), objs(asks, 'p', 'a'));
+  });
+}
+async function bookBackpack(symbol: string): Promise<BookMetrics | null> {
+  return cached(`compare-book:bp:${symbol}`, 8_000, async () => {
+    const r = await extGet<{ bids?: unknown; asks?: unknown }>(`${BP}/depth?symbol=${encodeURIComponent(symbol)}`);
+    return bookMetrics(pairs(r.bids), pairs(r.asks));
+  });
+}
+async function bookAster(symbol: string): Promise<BookMetrics | null> {
+  return cached(`compare-book:as:${symbol}`, 8_000, async () => {
+    const r = await extGet<{ bids?: unknown; asks?: unknown }>(`${AS}/depth?symbol=${encodeURIComponent(symbol)}&limit=500`);
+    return bookMetrics(pairs(r.bids), pairs(r.asks));
+  });
+}
+async function bookParadex(symbol: string): Promise<BookMetrics | null> {
+  return cached(`compare-book:pdx:${symbol}`, 8_000, async () => {
+    const r = await extGet<{ bids?: unknown; asks?: unknown }>(`${PDX_BOOK}/${encodeURIComponent(symbol)}?depth=100`);
+    return bookMetrics(pairs(r.bids), pairs(r.asks));
+  });
+}
+/** Variational has no order book: it quotes bid and ask for $1k and $100k. Spread and $100k slippage come from those quotes. */
+function variationalQuote(q: VarListing['quotes']): BookMetrics | null {
+  const bid = num(q?.base?.bid), ask = num(q?.base?.ask);
+  if (!(bid > 0 && ask > 0)) return null;
+  const mid = (bid + ask) / 2;
+  const a100 = num(q?.size_100k?.ask);
+  return {
+    mid, spreadBps: ((ask - bid) / mid) * 10_000, depth10: null, depth25: null, depth50: null,
+    slip10k: null, slip100k: a100 > 0 ? ((a100 - mid) / mid) * 10_000 : null, slip1m: null,
+  };
 }
 
 /** Phoenix against every other venue, asset by asset: where its yearly funding differs most from another venue. */
@@ -776,6 +840,7 @@ export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
       let fundingHourly = m.fundingHourly;
       let fundingYearly = m.fundingYearly;
       let oiUsd = m.oiUsd;
+      let fees = m.fees;
       if (m.venue === 'phoenix') book = await safe(bookPhoenix(m.native));
       else if (m.venue === 'hyperliquid') book = await safe(bookHl(m.native));
       else if (m.venue === 'lighter') {
@@ -792,8 +857,20 @@ export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
         book = b;
         if (oi != null) oiUsd = oi * m.mark;
       } else if (m.venue === 'aster') {
-        const oi = await safe(oiAster(m.native));
+        const [oi, b] = await Promise.all([safe(oiAster(m.native)), safe(bookAster(m.native))]);
         if (oi != null) oiUsd = oi * m.mark;
+        book = b;
+        fees = asterFees(m.native, !!picks.find((x) => x.venue === 'phoenix')?.isRwa);
+      } else if (m.venue === 'variational') {
+        book = variationalQuote(m.extra?.quotes as VarListing['quotes']);
+      } else if (m.venue === 'risex') {
+        if (m.extra?.marketId) book = await safe(bookRisex(String(m.extra.marketId)));
+      } else if (m.venue === 'pacifica') {
+        book = await safe(bookPacifica(m.native));
+      } else if (m.venue === 'backpack') {
+        book = await safe(bookBackpack(m.native));
+      } else if (m.venue === 'paradex') {
+        book = await safe(bookParadex(m.native));
       } else if (m.venue === 'bybit') {
         book = await safe(bookBybit(m.native));
       } else if (m.venue === 'okx') {
@@ -803,7 +880,7 @@ export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
       }
       const longOiUsd = m.venue === 'variational' ? num(m.extra?.longOi) : null;
       const shortOiUsd = m.venue === 'variational' ? num(m.extra?.shortOi) : null;
-      return { venue: m.venue, native: m.native, mark: m.mark, volume24h: m.volume24h, oiUsd, fundingHourly, fundingYearly, fees: m.fees, longOiUsd, shortOiUsd, book };
+      return { venue: m.venue, native: m.native, mark: m.mark, volume24h: m.volume24h, oiUsd, fundingHourly, fundingYearly, fees, longOiUsd, shortOiUsd, book, bookNote: m.venue === 'variational' ? VAR_NOTE : m.venue === 'pacifica' ? PAC_NOTE : null };
     }));
     const rows: VenueMarket[] = built.sort((a, b) => venueOrder(a.venue) - venueOrder(b.venue));
 
