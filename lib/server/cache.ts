@@ -23,10 +23,10 @@ export const API = (process.env.PHOENIX_API_URL || 'https://perp-api.phoenix.tra
 
 // Phoenix answers in ~50 ms and tolerates bursts of ~50 parallel calls; stay well inside that.
 const MAX_RUNNING = 16; // parallel requests in flight
-const MAX_RUNNING_LO = 4; // background share of those
-const RATE = 20; // requests per second overall (token bucket)
-const BURST = 24;
-const LO_RESERVE = 6; // tokens background work must leave for user requests
+const MAX_RUNNING_LO = 3; // background share of those
+const RATE = 6; // sustained requests per second overall (Phoenix starts answering 429 above ~10/s)
+const BURST = 16;
+const LO_RESERVE = 8; // tokens background work must leave for user requests (a Versus pair needs ~14)
 
 /** Run fn with every Phoenix request inside it treated as background (lower priority). */
 export function runBg<T>(fn: () => Promise<T>): Promise<T> {
