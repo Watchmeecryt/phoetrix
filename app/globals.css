@@ -407,3 +407,4 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .na { cursor: help; display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; }
 .dot-load { display: inline-block; width: 28px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--border), rgba(255,122,26,.45), var(--border)); background-size: 200% 100%; animation: pt-shim 1.1s linear infinite; }
 @keyframes pt-shim { from { background-position: 200% 0; } to { background-position: 0 0; } }
+.chart .recharts-legend-item svg, .chart .recharts-legend-wrapper svg { width: 10px !important; height: 10px !important; display: inline-block; }
