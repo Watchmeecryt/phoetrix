@@ -26,3 +26,7 @@ export const ICamera = (p: P) => (<svg {...base} {...p}><path d="M3 8h4l2-3h6l2 
 export const IOverview = (p: P) => (<svg {...base} {...p}><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z" /></svg>);
 export const IRefresh = (p: P) => (<svg {...base} {...p}><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg>);
 export const ICompare = (p: P) => (<svg {...base} {...p}><path d="M4 20V9h4v11zM10 20V4h4v16zM16 20v-7h4v7z" /></svg>);
+export const IWins = (p: P) => (<svg {...base} {...p}><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.2 6.1L12 16.8 6.5 19.7l1.2-6.1L3.2 9.4l6.1-.8z" /></svg>);
+export const IShare = (p: P) => (<svg {...base} {...p}><path d="M12 3v9h9" /><path d="M20.5 15A9 9 0 1 1 9 3.5" /></svg>);
+export const IBell = (p: P) => (<svg {...base} {...p}><path d="M6 17V11a6 6 0 0 1 12 0v6l2 2H4zM10 21h4" /></svg>);
+export const ICode = (p: P) => (<svg {...base} {...p}><path d="M8 7 3 12l5 5M16 7l5 5-5 5M14 4l-4 16" /></svg>);

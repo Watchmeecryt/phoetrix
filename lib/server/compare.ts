@@ -80,7 +80,7 @@ function bookMetrics(bids: Lvl[], asks: Lvl[]): BookMetrics | null {
   return { mid, spreadBps, depth10: depth(10), depth25: depth(25), depth50: depth(50), slip10k: slip(10_000), slip100k: slip(100_000), slip1m: slip(1_000_000) };
 }
 
-type Listed = { venue: VenueId; canon: string; native: string; mark: number; volume24h: number; oiUsd: number; fundingHourly: number | null; fundingYearly: number | null; fees: FeeInfo | null; isRwa: boolean; name?: string; logo?: string | null; sector?: string; extra?: Record<string, unknown> };
+export type Listed = { venue: VenueId; canon: string; native: string; mark: number; volume24h: number; oiUsd: number; fundingHourly: number | null; fundingYearly: number | null; fees: FeeInfo | null; isRwa: boolean; name?: string; logo?: string | null; sector?: string; extra?: Record<string, unknown> };
 
 async function loadPhoenix(): Promise<Listed[]> {
   const rows = await getMarkets();
@@ -698,9 +698,11 @@ function buildLeads(rows: VenueMarket[]): Lead[] {
   return leads;
 }
 
-export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
-  const wantKey = canon(symbol || 'BTC');
-  return cached(`compare:${wantKey}`, 20_000, async () => {
+export type Grouped = { packs: (Listed[] | null)[]; phoenixRows: Listed[]; resolve: (raw: string) => string; byCanon: Map<string, Listed[]>; logos: Map<string, { name?: string; logo?: string | null; sector?: string }> };
+
+/** Every venue's board, one market key per asset (Phoenix's own symbol wherever another venue lists the same asset). */
+export async function loadGrouped(): Promise<Grouped> {
+  return cached('compare:grouped', 20_000, async () => {
     const packs = await Promise.all([
       safe(loadPhoenix()),
       safe(loadHyperliquid()),
@@ -716,10 +718,8 @@ export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
       safe(loadAster()),
       safe(loadParadex()),
     ]);
-    // One market key per asset: Phoenix's own symbol wherever another venue lists the same asset.
     const phoenixRows = packs[0] ?? [];
     const resolve = buildSymbolResolver(phoenixRows.map((m) => m.native));
-    const want = resolve(symbol || 'BTC');
     const phMark = new Map(phoenixRows.map((m) => [m.native, m.mark]));
     const all: Listed[] = [];
     for (const m of packs.flatMap((p) => p ?? [])) {
@@ -745,7 +745,15 @@ export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
     }
     const logos = new Map<string, { name?: string; logo?: string | null; sector?: string }>();
     for (const m of phoenixRows) logos.set(m.native, { name: m.name, logo: m.logo, sector: m.sector });
+    return { packs, phoenixRows, resolve, byCanon, logos };
+  });
+}
 
+export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
+  const wantKey = canon(symbol || 'BTC');
+  return cached(`compare:${wantKey}`, 20_000, async () => {
+    const { packs, resolve, byCanon, logos } = await loadGrouped();
+    const want = resolve(symbol || 'BTC');
     const shared: SharedMarket[] = [];
     for (const [sym, list] of byCanon) {
       const venues = [...new Set(list.map((x) => x.venue))];

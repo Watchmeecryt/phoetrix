@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  IBuilding, ICollapse, ICompare, IDrop, IFees, IFunding, IGlobe, ILayers, ILive, IMarkets, IMenu, IOverview, ISearch, IShield, ITrophy, IUser, IVersus,
+  IBell, IBuilding, ICode, ICollapse, ICompare, IDrop, IFees, IFunding, IGlobe, ILayers, ILive, IMarkets, IMenu, IOverview, ISearch, IShare, IShield, ITrophy, IWins, IUser, IVersus,
 } from './icons';
 import { Ticker } from './Ticker';
 import { ThemeToggle } from './ThemeToggle';
@@ -17,6 +17,8 @@ export const NAV_GROUPS = [
       { href: '/dashboard', label: 'Overview', icon: IOverview },
       { href: '/markets', label: 'Perp markets', icon: IMarkets },
       { href: '/compare', label: 'Compare exchanges', icon: ICompare },
+      { href: '/wins', label: 'Where Phoenix wins', icon: IWins },
+      { href: '/share', label: 'Phoenix share', icon: IShare },
       { href: '/rwa', label: 'Stocks & commodities', icon: IBuilding },
       { href: '/funding', label: 'Funding & carry', icon: IFunding },
       { href: '/open-interest', label: 'Open interest', icon: ILayers },
@@ -38,6 +40,8 @@ export const NAV_GROUPS = [
     items: [
       { href: '/fees', label: 'Fees & TVL', icon: IFees },
       { href: '/global', label: 'Global context', icon: IGlobe },
+      { href: '/alerts', label: 'Telegram alerts', icon: IBell },
+      { href: '/api-docs', label: 'API', icon: ICode },
     ],
   },
 ];
