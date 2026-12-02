@@ -19,7 +19,10 @@ export type VenueMarket = {
   oiUsd: number;
   fundingHourly: number | null;
   fundingYearly: number | null;
-  fees: FeeInfo;
+  fees: FeeInfo | null;
+  /** Long and short open interest in USD, where the venue reports the split. */
+  longOiUsd?: number | null;
+  shortOiUsd?: number | null;
   book?: BookMetrics | null;
 };
 export type SharedMarket = {
@@ -35,9 +38,20 @@ export type VenueSummary = {
   oiUsd: number | null;
   marketCount: number;
   rwaCount: number | null;
-  fees: FeeInfo;
+  fees: FeeInfo | null;
 };
 export type Lead = { metric: string; venue: VenueId; value: string; detail: string };
+export type FundingGap = {
+  symbol: string;
+  name?: string;
+  logo?: string | null;
+  phoenixYearly: number;
+  otherVenue: VenueId;
+  otherYearly: number;
+  longVenue: VenueId;
+  shortVenue: VenueId;
+  gapYearly: number;
+};
 export type ComparePayload = {
   at: number;
   venues: VenueSummary[];
@@ -45,5 +59,9 @@ export type ComparePayload = {
   selected: string;
   rows: VenueMarket[];
   leads: Lead[];
+  /** Venues whose data loaded but that do not list the selected market. */
+  notListed: VenueId[];
+  /** Assets where Phoenix's yearly funding differs most from another venue's. */
+  gaps: FundingGap[];
 };
 

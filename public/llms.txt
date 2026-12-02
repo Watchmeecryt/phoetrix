@@ -9,6 +9,7 @@
 - /rwa: Stocks, ETFs, commodities and FX markets.
 - /funding: Funding history across markets, yearly funding by market, pressure map, carry ladder, funding board.
 - /open-interest: Open interest history, share, by market, cap usage.
+- /compare: Phoenix against other on-chain perp venues and centralized exchanges on a shared market: Phoenix rank for open interest, volume and funding, share bars, funding leaderboard and spread, assets where Phoenix funding differs most, venue cards, collapsed order-book and fee detail.
 - /live: Live trade tape.
 - /traders: Activity, profitability, leverage by side, leaders, biggest books, full leaderboard.
 - /trader/{WALLET}: Trader profile with risk card, PnL chart (5m to 1d buckets), positions, trades, funding, closed positions, liquidations.
@@ -32,6 +33,7 @@
 - /api/exchange: daily exchange volume, open interest, TVL and fees.
 - /api/volumes?symbols=A,B or ?day=MS: per-market daily volume.
 - /api/liquidations, /api/liqmap/{SYMBOL}: liquidations and liquidation map.
+- /api/compare?symbol={SYMBOL}: cross-venue figures for one market.
 - /api/traders, /api/flows, /api/analytics, /api/global, /api/funding-multi?symbols=A,B
 
 ## Notes

@@ -76,7 +76,17 @@ Two wallets head to head, each with its robot avatar. Enter-to-compare with vali
 
 ### ⚖️ Compare exchanges (`/compare`)
 
-Phoenix versus other on-chain perp venues (Hyperliquid, Lighter, Extended) and centralized exchanges (Binance, Bybit, OKX) on shared markets — volume, open interest, book depth, fees, slippage and funding — from each venue's public API. Maker/taker fees are the published base-tier rates, labelled as such.
+Phoenix versus other on-chain perp venues (Hyperliquid, Lighter, Extended, Variational, RISEx, Pacifica, Backpack, Aster, Paradex) and centralized exchanges (Binance, Bybit, OKX) on shared markets, from each venue's public API (no keys). Pick a market to see:
+
+- **Phoenix rank strip** (orange): Phoenix's rank for open interest, 24h volume and funding on that market.
+- **Share bars**: each venue's share of open interest and volume with its rank, and Variational's long/short split.
+- **Funding leaderboard**: yearly funding per venue, highest first, with a longs-pay / shorts-pay tag, 8 rows per page; venues without the market show "Not listed".
+- **Funding spread**: the venue to go long on (lowest funding), the venue to go short on (highest) and the yearly gap.
+- **Where Phoenix funding differs most**: a paginated table of assets where Phoenix's yearly funding is furthest from another venue's.
+- **Venue cards** with logo, official X account, volume, open interest and market count.
+- **More detail** (collapsed): order-book depth, spread, slippage, published base-tier maker/taker fees and every figure.
+
+Open interest is converted to US dollars; funding is annualised from each venue's own interval (1h or 8h). Variational's open interest is its traders' long plus short positions. Aster's open interest is fetched per market, so its venue total is left blank. Order books and fees are shown only where a venue provides them. All venue calls go through the server API with a 60-second cache.
 
 ### 💰 Fees & TVL (`/fees`)
 
