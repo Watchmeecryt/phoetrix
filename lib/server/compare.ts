@@ -325,7 +325,7 @@ async function loadBinance(): Promise<Listed[]> {
     ]);
     const tradable = new Set(
       (info.symbols ?? [])
-        .filter((s) => s.status === 'TRADING' && s.contractType === 'PERPETUAL' && (s.quoteAsset === 'USDT' || s.quoteAsset === 'USDC'))
+        .filter((s) => s.status === 'TRADING' && (s.contractType === 'PERPETUAL' || s.contractType === 'TRADIFI_PERPETUAL') && (s.quoteAsset === 'USDT' || s.quoteAsset === 'USDC'))
         .map((s) => s.symbol),
     );
     const tickList = Array.isArray(tickers) ? tickers : [tickers];
