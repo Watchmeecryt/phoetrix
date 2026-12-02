@@ -6,7 +6,7 @@ import { Panel, Skeleton, Tip } from '@/components/ui';
 import { useApi } from '@/components/useApi';
 import { num, pct, price, usd } from '@/lib/fmt';
 import type { ComparePayload, Lead, VenueMarket } from '@/lib/compareTypes';
-import { VENUE_BY_ID, VENUES, type VenueId } from '@/lib/venues';
+import { VENUE_BY_ID, VENUE_GROUPS, type VenueId } from '@/lib/venues';
 import { useMemo, useState } from 'react';
 
 function Logo({ id, size = 20 }: { id: VenueId; size?: number }) {
@@ -73,7 +73,7 @@ export function CompareView({ initial }: { initial: ComparePayload | null }) {
       <div className="hero">
         <div>
           <h2>Compare exchanges</h2>
-          <p>Phoenix against Hyperliquid, Lighter and Extended on the markets they share — volume, open interest, book depth, fees and funding, from each venue’s public API.</p>
+          <p>Phoenix against other on-chain perp venues and the big centralized exchanges, on the markets they share — volume, open interest, book depth, fees and funding, from each venue’s public API.</p>
         </div>
         <MarketSelect markets={markets} value={symbol} onChange={setSymbol} label="Compare market" />
       </div>
@@ -88,24 +88,36 @@ export function CompareView({ initial }: { initial: ComparePayload | null }) {
         ))}
       </div>
 
-      <div className="venue-cards">
-        {data.venues.map((v) => {
-          const meta = VENUE_BY_ID[v.venue];
-          return (
-            <div key={v.venue} className="venue-card">
-              <div className="vh"><Logo id={v.venue} size={36} /><span>{meta.name}</span></div>
-              <div className="meta">
-                <div><div className="l">24h volume</div><div className="v">{usd(v.volume24h)}</div></div>
-                <div><div className="l">Open interest</div><div className="v">{usd(v.oiUsd)}</div></div>
-                <div><div className="l">Markets</div><div className="v">{num(v.marketCount, 0)}</div></div>
-                {v.rwaCount != null ? <div><div className="l">RWA markets</div><div className="v">{num(v.rwaCount, 0)}</div></div> : null}
-                <div><div className="l">Maker / taker</div><div className="v">{bps(v.fees.makerBps)} / {bps(v.fees.takerBps)} bps</div></div>
-              </div>
-              <p className="src-note">{v.fees.source}</p>
+      {VENUE_GROUPS.map((g) => {
+        const list = data.venues.filter((v) => VENUE_BY_ID[v.venue].group === g.id);
+        if (!list.length) return null;
+        return (
+          <section key={g.id}>
+            <h3 className="venue-group">{g.label}</h3>
+            <div className="venue-cards">
+              {list.map((v) => {
+                const meta = VENUE_BY_ID[v.venue];
+                return (
+                  <div key={v.venue} className="venue-card">
+                    <div className="vh"><Logo id={v.venue} size={36} /><span>{meta.name}</span></div>
+                    <div className="meta">
+                      <div><div className="l">24h volume</div><div className="v">{usd(v.volume24h)}</div></div>
+                      <div><div className="l">Open interest</div><div className="v">{usd(v.oiUsd)}</div></div>
+                      <div><div className="l">Markets</div><div className="v">{num(v.marketCount, 0)}</div></div>
+                      {v.rwaCount != null ? <div><div className="l">RWA markets</div><div className="v">{num(v.rwaCount, 0)}</div></div> : null}
+                      <div>
+                        <div className="l">Maker / taker <Tip text={`${v.fees.source}. A basis point is 0.01%.`} /></div>
+                        <div className="v">{bps(v.fees.makerBps)} / {bps(v.fees.takerBps)} bps</div>
+                      </div>
+                    </div>
+                    <p className="src-note">{v.fees.source}</p>
+                  </div>
+                );
+              })}
             </div>
-          );
-        })}
-      </div>
+          </section>
+        );
+      })}
 
       <div className="grid g-2">
         <Panel title="Volume and open interest" tip="24-hour traded value and current open interest on this market, per venue. The bar is each venue’s share of the total shown." pad expandable>
@@ -215,7 +227,7 @@ export function CompareView({ initial }: { initial: ComparePayload | null }) {
                   return (
                     <tr key={r.venue}>
                       <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Name id={r.venue} /></span></td>
-                      <td className="r">{bps(r.fees.makerBps)} / {bps(r.fees.takerBps)}</td>
+                      <td className="r" title={r.fees.source}>{bps(r.fees.makerBps)} / {bps(r.fees.takerBps)} <Tip text={r.fees.source} /></td>
                       <td className="r">{r.book?.slip10k != null ? `${bps(r.book.slip10k)} bps` : '—'}</td>
                       <td className="r">{r.book?.slip100k != null ? `${bps(r.book.slip100k)} bps` : '—'}</td>
                       <td className="r">{r.book?.slip1m != null ? `${bps(r.book.slip1m)} bps` : '—'}</td>
@@ -277,7 +289,7 @@ export function CompareView({ initial }: { initial: ComparePayload | null }) {
                   <Cell win={r.venue === oiBest}>{usd(r.oiUsd)}</Cell>
                   <Cell win={r.venue === sprBest}>{r.book ? `${bps(r.book.spreadBps)} bps` : '—'}</Cell>
                   <Cell win={r.venue === d25Best}>{r.book ? usd(r.book.depth25) : '—'}</Cell>
-                  <td className="r">{bps(r.fees.takerBps)} bps</td>
+                  <td className="r" title={r.fees.source}>{bps(r.fees.takerBps)} bps <Tip text={r.fees.source} /></td>
                   <Cell win={r.venue === c100Best}>{cost(r, r.book?.slip100k, 100_000) == null ? '—' : usd(cost(r, r.book?.slip100k, 100_000)!)}</Cell>
                   <Cell win={r.venue === fundBest}>{r.fundingYearly == null ? '—' : `${r.fundingYearly.toFixed(2)}%`}</Cell>
                 </tr>

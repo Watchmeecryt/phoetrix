@@ -32,7 +32,7 @@ export type SharedMarket = {
 export type VenueSummary = {
   venue: VenueId;
   volume24h: number;
-  oiUsd: number;
+  oiUsd: number | null;
   marketCount: number;
   rwaCount: number | null;
   fees: FeeInfo;

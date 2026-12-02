@@ -1,7 +1,7 @@
 import 'server-only';
 import { cached, extGet, peek, phoenixGet } from './cache';
 import { getMarkets } from './phoenix';
-import { VENUES, type VenueId } from '@/lib/venues';
+import { VENUES, venueOrder, type VenueId } from '@/lib/venues';
 
 import type { BookMetrics, ComparePayload, FeeInfo, Lead, SharedMarket, VenueMarket, VenueSummary } from '@/lib/compareTypes';
 export type { BookMetrics, ComparePayload, FeeInfo, Lead, SharedMarket, VenueMarket, VenueSummary };
@@ -18,12 +18,23 @@ const LT_FEES: FeeInfo = { makerBps: 0, takerBps: 0, source: 'Lighter API (match
 function canon(raw: string): string {
   let s = raw.trim();
   s = s.replace(/^(xyz:|cash:|flx:)/i, '');
-  s = s.replace(/[-_]?USD$/i, '');
+  s = s.replace(/-USDT-SWAP$|-USDC-SWAP$|-USD-SWAP$/i, '');
+  s = s.replace(/[-_]?USDT$|[-_]?USDC$|[-_]?USD$/i, '');
   s = s.toUpperCase();
   if (s === 'XAU' || s === 'XAUUSD') return 'GOLD';
   if (s === 'WTIOIL' || s === 'WTIUSD' || s === 'CL') return 'WTI';
   return s;
 }
+
+/** Convert a funding rate quoted for a fixed interval (CEX default 8h, as a fraction) into hourly and yearly percent. */
+function fromIntervalFrac(rateFrac: number, intervalHours = 8) {
+  if (!Number.isFinite(rateFrac)) return { hourly: null as number | null, yearly: null as number | null };
+  return { hourly: (rateFrac / intervalHours) * 100, yearly: rateFrac * (24 / intervalHours) * 365 * 100 };
+}
+
+const BN_FEES: FeeInfo = { makerBps: 2, takerBps: 5, source: 'Binance USD-M futures fee schedule, base tier (regular user)' };
+const BB_FEES: FeeInfo = { makerBps: 2, takerBps: 5.5, source: 'Bybit trading fee structure, base tier (VIP 0)' };
+const OK_FEES: FeeInfo = { makerBps: 2, takerBps: 5, source: 'OKX fees, base tier (regular user)' };
 
 function num(v: unknown): number {
   const n = typeof v === 'number' ? v : Number(v);
@@ -131,12 +142,12 @@ async function loadHyperliquid(): Promise<Listed[]> {
     const main = await hlPost<[ { universe: { name: string; isDelisted?: boolean }[] }, { markPx?: string; funding?: string; openInterest?: string; dayNtlVlm?: string }[] ]>({ type: 'metaAndAssetCtxs' });
     if (Array.isArray(main) && main[0]?.universe && Array.isArray(main[1])) ingest(main[0].universe, main[1], '', false);
     const dexs = await safe(hlPost<(null | { name?: string })[]>({ type: 'perpDexs' }));
-    for (const d of dexs ?? []) {
-      const name = d?.name?.trim();
-      if (!name) continue;
-      const piece = await safe(hlPost<[ { universe: { name: string; isDelisted?: boolean }[] }, { markPx?: string; funding?: string; openInterest?: string; dayNtlVlm?: string }[] ]>({ type: 'metaAndAssetCtxs', dex: name }));
+    const names = (dexs ?? []).map((d) => d?.name?.trim()).filter((n): n is string => !!n);
+    const pieces = await Promise.all(names.map((name) => safe(hlPost<[ { universe: { name: string; isDelisted?: boolean }[] }, { markPx?: string; funding?: string; openInterest?: string; dayNtlVlm?: string }[] ]>({ type: 'metaAndAssetCtxs', dex: name }))));
+    names.forEach((name, i) => {
+      const piece = pieces[i];
       if (Array.isArray(piece) && piece[0]?.universe && Array.isArray(piece[1])) ingest(piece[0].universe, piece[1], name, true);
-    }
+    });
     return out;
   });
 }
@@ -283,6 +294,176 @@ async function fundingLighter(marketId: number): Promise<{ hourly: number; yearl
   });
 }
 
+
+const BN_HOSTS = [
+  'https://fapi.binance.com',
+  'https://fapi1.binance.com',
+  'https://fapi2.binance.com',
+  'https://fapi3.binance.com',
+  'https://data-api.binance.vision',
+];
+
+async function bnGet<T>(path: string): Promise<T> {
+  let last: unknown = null;
+  for (const host of BN_HOSTS) {
+    try { return await extGet<T>(`${host}${path}`, undefined, 15000); }
+    catch (e) { last = e; }
+  }
+  throw last instanceof Error ? last : new Error('Binance public API unreachable');
+}
+
+async function loadBinance(): Promise<Listed[]> {
+  return cached('compare:bn-board', 60_000, async () => {
+    const [info, tickers, prem] = await Promise.all([
+      bnGet<{ symbols?: { symbol: string; status: string; contractType: string; quoteAsset: string }[] }>('/fapi/v1/exchangeInfo'),
+      bnGet<{ symbol: string; quoteVolume?: string; lastPrice?: string }[] | { symbol: string; quoteVolume?: string; lastPrice?: string }>('/fapi/v1/ticker/24hr'),
+      bnGet<{ symbol: string; markPrice?: string; lastFundingRate?: string }[] | { symbol: string; markPrice?: string; lastFundingRate?: string }>('/fapi/v1/premiumIndex'),
+    ]);
+    const tradable = new Set(
+      (info.symbols ?? [])
+        .filter((s) => s.status === 'TRADING' && s.contractType === 'PERPETUAL' && (s.quoteAsset === 'USDT' || s.quoteAsset === 'USDC'))
+        .map((s) => s.symbol),
+    );
+    const tickList = Array.isArray(tickers) ? tickers : [tickers];
+    const premList = Array.isArray(prem) ? prem : [prem];
+    const vol = new Map(tickList.map((t) => [t.symbol, num(t.quoteVolume)]));
+    const px = new Map(premList.map((t) => [t.symbol, t]));
+    const out: Listed[] = [];
+    for (const symbol of tradable) {
+      const p = px.get(symbol);
+      const mark = num(p?.markPrice);
+      if (!(mark > 0)) continue;
+      const fund = p?.lastFundingRate != null ? fromIntervalFrac(num(p.lastFundingRate)) : { hourly: null, yearly: null };
+      out.push({
+        venue: 'binance',
+        canon: canon(symbol),
+        native: symbol,
+        mark,
+        volume24h: vol.get(symbol) ?? 0,
+        oiUsd: 0,
+        fundingHourly: fund.hourly,
+        fundingYearly: fund.yearly,
+        fees: BN_FEES,
+        isRwa: false,
+        extra: { oiPending: true },
+      });
+    }
+    return out;
+  });
+}
+
+async function bookBinance(symbol: string): Promise<BookMetrics | null> {
+  return cached(`compare-book:bn:${symbol}`, 8_000, async () => {
+    const r = await bnGet<{ bids?: [string, string][]; asks?: [string, string][] }>(`/fapi/v1/depth?symbol=${encodeURIComponent(symbol)}&limit=1000`);
+    return bookMetrics((r.bids ?? []).map(([px, qty]) => ({ px: num(px), qty: num(qty) })), (r.asks ?? []).map(([px, qty]) => ({ px: num(px), qty: num(qty) })));
+  });
+}
+
+async function oiBinance(symbol: string): Promise<number | null> {
+  return cached(`compare-oi:bn:${symbol}`, 20_000, async () => {
+    const r = await bnGet<{ openInterest?: string }>(`/fapi/v1/openInterest?symbol=${encodeURIComponent(symbol)}`);
+    const base = num(r.openInterest);
+    return base > 0 ? base : null;
+  });
+}
+
+async function loadBybit(): Promise<Listed[]> {
+  return cached('compare:bb-board', 60_000, async () => {
+    const r = await extGet<{ result?: { list?: { symbol: string; markPrice?: string; turnover24h?: string; openInterestValue?: string; fundingRate?: string; deliveryTime?: string }[] } }>('https://api.bybit.com/v5/market/tickers?category=linear');
+    const out: Listed[] = [];
+    for (const t of r.result?.list ?? []) {
+      const native = t.symbol;
+      if (!native || /[-_]/.test(native.replace(/USDT$|USDC$/i, ''))) continue;
+      if (!(native.endsWith('USDT') || native.endsWith('USDC'))) continue;
+      if (t.deliveryTime && t.deliveryTime !== '0') continue;
+      const mark = num(t.markPrice);
+      if (!(mark > 0)) continue;
+      const fund = t.fundingRate != null ? fromIntervalFrac(num(t.fundingRate)) : { hourly: null, yearly: null };
+      out.push({
+        venue: 'bybit',
+        canon: canon(native),
+        native,
+        mark,
+        volume24h: num(t.turnover24h),
+        oiUsd: num(t.openInterestValue),
+        fundingHourly: fund.hourly,
+        fundingYearly: fund.yearly,
+        fees: BB_FEES,
+        isRwa: false,
+      });
+    }
+    return out;
+  });
+}
+
+async function bookBybit(symbol: string): Promise<BookMetrics | null> {
+  return cached(`compare-book:bb:${symbol}`, 8_000, async () => {
+    const r = await extGet<{ result?: { b?: [string, string][]; a?: [string, string][] } }>(`https://api.bybit.com/v5/market/orderbook?category=linear&symbol=${encodeURIComponent(symbol)}&limit=200`);
+    const b = r.result?.b ?? [];
+    const a = r.result?.a ?? [];
+    return bookMetrics(b.map(([px, qty]) => ({ px: num(px), qty: num(qty) })), a.map(([px, qty]) => ({ px: num(px), qty: num(qty) })));
+  });
+}
+
+async function loadOkx(): Promise<Listed[]> {
+  return cached('compare:ok-board', 60_000, async () => {
+    const [tick, oi, inst] = await Promise.all([
+      extGet<{ data?: { instId: string; last?: string; volCcy24h?: string }[] }>('https://www.okx.com/api/v5/market/tickers?instType=SWAP'),
+      extGet<{ data?: { instId: string; oiUsd?: string }[] }>('https://www.okx.com/api/v5/public/open-interest?instType=SWAP'),
+      extGet<{ data?: { instId: string; state?: string; ctType?: string; ctVal?: string; settleCcy?: string; expTime?: string }[] }>('https://www.okx.com/api/v5/public/instruments?instType=SWAP'),
+    ]);
+    const instBy = new Map((inst.data ?? []).map((i) => [i.instId, i]));
+    const oiBy = new Map((oi.data ?? []).map((i) => [i.instId, num(i.oiUsd)]));
+    const out: Listed[] = [];
+    for (const t of tick.data ?? []) {
+      const id = t.instId;
+      if (!id || !(id.endsWith('-USDT-SWAP') || id.endsWith('-USDC-SWAP'))) continue;
+      const meta = instBy.get(id);
+      if (meta && meta.state && meta.state !== 'live') continue;
+      if (meta?.ctType && meta.ctType !== 'linear') continue;
+      if (meta?.expTime) continue;
+      const mark = num(t.last);
+      if (!(mark > 0)) continue;
+      const ctVal = num(meta?.ctVal ?? 1) || 1;
+      out.push({
+        venue: 'okx',
+        canon: canon(id),
+        native: id,
+        mark,
+        volume24h: num(t.volCcy24h) * mark,
+        oiUsd: oiBy.get(id) ?? 0,
+        fundingHourly: null,
+        fundingYearly: null,
+        fees: OK_FEES,
+        isRwa: false,
+        extra: { ctVal },
+      });
+    }
+    return out;
+  });
+}
+
+async function bookOkx(instId: string, ctVal: number): Promise<BookMetrics | null> {
+  return cached(`compare-book:ok:${instId}`, 8_000, async () => {
+    const r = await extGet<{ data?: { bids?: string[][]; asks?: string[][] }[] }>(`https://www.okx.com/api/v5/market/books?instId=${encodeURIComponent(instId)}&sz=400`);
+    const book = r.data?.[0];
+    const mul = ctVal > 0 ? ctVal : 1;
+    const bids = (book?.bids ?? []).map((l) => ({ px: num(l[0]), qty: num(l[1]) * mul }));
+    const asks = (book?.asks ?? []).map((l) => ({ px: num(l[0]), qty: num(l[1]) * mul }));
+    return bookMetrics(bids, asks);
+  });
+}
+
+async function fundingOkx(instId: string) {
+  return cached(`compare-fund:ok:${instId}`, 60_000, async () => {
+    const r = await extGet<{ data?: { fundingRate?: string }[] }>(`https://www.okx.com/api/v5/public/funding-rate?instId=${encodeURIComponent(instId)}`);
+    const rate = r.data?.[0]?.fundingRate;
+    if (rate == null) return null;
+    const f = fromIntervalFrac(num(rate));
+    return f.hourly == null ? null : { hourly: f.hourly, yearly: f.yearly! };
+  });
+}
+
 function summarise(list: Listed[]): VenueSummary | null {
   if (!list.length) return null;
   const venue = list[0].venue;
@@ -290,7 +471,8 @@ function summarise(list: Listed[]): VenueSummary | null {
   return {
     venue,
     volume24h: list.reduce((s, m) => s + m.volume24h, 0),
-    oiUsd: list.reduce((s, m) => s + m.oiUsd, 0),
+    // Binance has no public all-market OI snapshot — leave the venue total blank rather than a partial sum.
+    oiUsd: list[0].extra?.oiPending ? null : list.reduce((s, m) => s + m.oiUsd, 0),
     marketCount: list.length,
     rwaCount: rwaKnown ? list.filter((m) => m.isRwa).length : null,
     fees: list[0].fees,
@@ -347,6 +529,9 @@ export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
       safe(loadHyperliquid()),
       safe(loadLighter()),
       safe(loadExtended()),
+      safe(loadBinance()),
+      safe(loadBybit()),
+      safe(loadOkx()),
     ]);
     const all = packs.flatMap((p) => p ?? []);
     const byCanon = new Map<string, Listed[]>();
@@ -375,37 +560,38 @@ export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
     const selected = byCanon.has(want) && (byCanon.get(want)?.length ?? 0) >= 1 ? want : (shared[0]?.symbol ?? want);
     const picks = byCanon.get(selected) ?? [];
 
-    const rows: VenueMarket[] = [];
-    for (const m of picks) {
+    const built = await Promise.all(picks.map(async (m) => {
       let book: BookMetrics | null = null;
       let fundingHourly = m.fundingHourly;
       let fundingYearly = m.fundingYearly;
+      let oiUsd = m.oiUsd;
       if (m.venue === 'phoenix') book = await safe(bookPhoenix(m.native));
       else if (m.venue === 'hyperliquid') book = await safe(bookHl(m.native));
       else if (m.venue === 'lighter') {
         const id = num(m.extra?.marketId);
         if (id) {
-          book = await safe(bookLighter(id));
-          const f = await safe(fundingLighter(id));
+          const [b, f] = await Promise.all([safe(bookLighter(id)), safe(fundingLighter(id))]);
+          book = b;
           if (f) { fundingHourly = f.hourly; fundingYearly = f.yearly; }
         }
       } else if (m.venue === 'extended') {
         if (!m.extra?.isRfq) book = await safe(bookExtended(m.native));
+      } else if (m.venue === 'binance') {
+        const [b, oi] = await Promise.all([safe(bookBinance(m.native)), safe(oiBinance(m.native))]);
+        book = b;
+        if (oi != null) oiUsd = oi * m.mark;
+      } else if (m.venue === 'bybit') {
+        book = await safe(bookBybit(m.native));
+      } else if (m.venue === 'okx') {
+        const [b, f] = await Promise.all([safe(bookOkx(m.native, num(m.extra?.ctVal) || 1)), safe(fundingOkx(m.native))]);
+        book = b;
+        if (f) { fundingHourly = f.hourly; fundingYearly = f.yearly; }
       }
-      rows.push({
-        venue: m.venue,
-        native: m.native,
-        mark: m.mark,
-        volume24h: m.volume24h,
-        oiUsd: m.oiUsd,
-        fundingHourly,
-        fundingYearly,
-        fees: m.fees,
-        book,
-      });
-    }
+      return { venue: m.venue, native: m.native, mark: m.mark, volume24h: m.volume24h, oiUsd, fundingHourly, fundingYearly, fees: m.fees, book };
+    }));
+    const rows: VenueMarket[] = built.sort((a, b) => venueOrder(a.venue) - venueOrder(b.venue));
 
-    const venues = packs.map((p) => (p ? summarise(p) : null)).filter((v): v is VenueSummary => !!v);
+    const venues = packs.map((p) => (p ? summarise(p) : null)).filter((v): v is VenueSummary => !!v).sort((a, b) => venueOrder(a.venue) - venueOrder(b.venue));
     return { at: Date.now(), venues, markets: shared, selected, rows, leads: buildLeads(rows) };
   });
 }

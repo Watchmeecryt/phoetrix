@@ -1,35 +1,35 @@
 'use client';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { useApi } from '@/components/useApi';
-import { num, signedUsd, usd } from '@/lib/fmt';
+import { num, pct, usd } from '@/lib/fmt';
 import type { HomeMetrics } from '@/lib/homeTypes';
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+
 import { SilkGrid } from './SilkGrid';
 
-function shortAddr(a: string) {
-  return a.length > 10 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a;
+function HourBars({ points }: { points: { t: number; v: number }[] }) {
+  const max = Math.max(...points.map((p) => p.v), 1);
+  if (!points.length) return <div className="land-bars empty">Volume by hour loading…</div>;
+  return (
+    <div className="land-bars" role="img" aria-label="Phoenix 24-hour volume by hour">
+      {points.map((p) => (
+        <span key={p.t} title={`${new Date(p.t).toISOString().slice(11, 16)} UTC · ${usd(p.v)}`}>
+          <i style={{ height: `${Math.max(6, (p.v / max) * 100)}%` }} />
+        </span>
+      ))}
+    </div>
+  );
 }
 
 export function Landing({ initial }: { initial: HomeMetrics }) {
   const { data } = useApi<HomeMetrics>('/api/home', { initial, every: 30000 });
   const h = data ?? initial;
 
-  const cards: { label: string; value: string; sub?: ReactNode }[] = [
+  const metrics = [
     { label: '24h volume', value: usd(h.volume24h) },
     { label: 'Open interest', value: usd(h.oiUsd) },
-    { label: 'Active traders', value: h.activeTraders == null ? '—' : num(h.activeTraders, 0), sub: 'traded in the last 24 hours' },
+    { label: 'Active traders', value: h.activeTraders == null ? '—' : num(h.activeTraders, 0) },
     { label: '24h liquidations', value: usd(h.liquidations24h) },
-    {
-      label: 'Markets live',
-      value: h.marketCount == null ? '—' : num(h.marketCount, 0),
-      sub: h.topTrader ? (
-        <>
-          <img className="av" src={`/api/avatar/${h.topTrader.user}`} alt="" width={28} height={28} />
-          Top trader {shortAddr(h.topTrader.user)} · {signedUsd(h.topTrader.pnl)} today
-        </>
-      ) : 'Phoenix perps',
-    },
   ];
 
   return (
@@ -40,24 +40,45 @@ export function Landing({ initial }: { initial: HomeMetrics }) {
         <strong>Phoetrix</strong>
         <span className="sp" />
         <ThemeToggle />
-        <a className="btn primary hide-sm" href="https://www.phoenix.trade" target="_blank" rel="noreferrer">Trade ↗</a>
       </div>
       <div className="landing-main">
-        <div className="landing-brand">
-          <img src="/logo.png" alt="Phoetrix" width={72} height={72} />
-          <h1>Phoenix perps, clearly.</h1>
-          <p>Live volume, open interest, funding, risk and traders across every Phoenix market on Solana.</p>
+        <div className="landing-board">
+          <div className="land-hero">
+            <img src="/logo.png" alt="Phoetrix" className="land-flame" width={132} height={132} />
+            <div className="land-hero-mid">
+              <div className="l">24h volume by hour</div>
+              <HourBars points={h.hourly} />
+            </div>
+            <div className="land-movers">
+              <div className="l">Top movers</div>
+              {h.movers.length ? h.movers.map((m) => (
+                <Link key={m.symbol} href={`/markets/${m.symbol}`} className="land-move">
+                  {m.logo ? <img src={m.logo} alt="" width={18} height={18} /> : <span className="dot" />}
+                  <b>{m.symbol}</b>
+                  <span className={m.change24h >= 0 ? 'up' : 'down'}>{pct(m.change24h)}</span>
+                </Link>
+              )) : <div className="s">Waiting on markets…</div>}
+            </div>
+          </div>
+          <div className="landing-actions">
+            <Link href="/dashboard" className="land-tile land-go">
+              <div className="l">Go</div>
+              <div className="v">Enter dashboard →</div>
+            </Link>
+            <a className="land-tile land-trade" href="https://www.phoenix.trade" target="_blank" rel="noreferrer">
+              <div className="l">Phoenix</div>
+              <div className="v">Trade on Phoenix ↗</div>
+            </a>
+          </div>
         </div>
         <div className="landing-metrics">
-          {cards.map((c) => (
-            <div key={c.label} className="lm-card">
+          {metrics.map((c) => (
+            <div key={c.label} className="land-tile land-metric">
               <div className="l">{c.label}</div>
               <div className="v">{c.value}</div>
-              {c.sub ? <div className="s">{c.sub}</div> : <div className="s">&nbsp;</div>}
             </div>
           ))}
         </div>
-        <Link href="/dashboard" className="landing-go">Open dashboard</Link>
       </div>
     </div>
   );
