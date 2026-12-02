@@ -2,7 +2,7 @@ import 'server-only';
 import { cached, peek, phoenixBg, phoenixGet, registerPersist, runBg } from './cache';
 import { ensureHub, hubStats, normalizeFill, seedTape, hubTape, hubBook, type RawStats } from './hub';
 import type { Book, Fill, LeaderEntry, MarketRow, VolumeSeries, Window } from '../types';
-import { distancePct, positionsFromState, type StateResp } from './risk';
+import { buildTrader, PNL_LIMIT, traderPaths, type StateResp, type TraderCtx, type TraderRaw } from '../traderBuild';
 
 ensureHub();
 
@@ -380,125 +380,41 @@ export function warmLeaders() {
 
 /* ---------------- Traders ---------------- */
 
-const PNL_LIMIT: Record<string, number> = { '5m': 288, '15m': 288, '1h': 168, '4h': 180, '1d': 365 };
+export async function getTraderCtx(address: string): Promise<TraderCtx> {
+  const [catalog, markets, leader] = await Promise.all([getCatalog(), getMarkets(), getLeaderEntry(address)]);
+  return {
+    decimals: Object.fromEntries(catalog.map((c) => [c.symbol, c.baseLotsDecimals])),
+    marks: Object.fromEntries(markets.map((m) => [m.symbol, m.mark])),
+    leader: leader ? { rank: leader.rank, value: leader.value, pnl: leader.pnl, roi: leader.roi, vol: leader.vol } : null,
+  };
+}
+
+/** Cached wallet view, if the server already has it (never calls Phoenix). */
+export function peekTrader(address: string, resolution = '1d') {
+  const res = PNL_LIMIT[resolution] ? resolution : '1d';
+  return peek<ReturnType<typeof buildTrader>>(`trader:${address}:${res}`);
+}
+
 export async function getTrader(address: string, resolution = '1d') {
   const res = PNL_LIMIT[resolution] ? resolution : '1d';
   return cached(`trader:${address}:${res}`, 2 * 60_000, async () => {
     const missing: string[] = [];
     const safe = <T,>(name: string, p: Promise<T>) => p.catch(() => { missing.push(name); return null; });
-    const [state, pnl, trades, funding, liqs, totals, closed, catalog, markets, leader] = await Promise.all([
-      phoenixGet<StateResp>(`/v1/trader/state/${address}`).catch((e) => {
+    const P = traderPaths(address, res);
+    const [state, pnl, trades, funding, liqs, totals, closed, ctx] = await Promise.all([
+      phoenixGet<StateResp>(P.state).catch((e) => {
         if ((e as { status?: number }).status === 404) return null;
         throw e;
       }),
-      safe('pnl', phoenixGet<{ timestamp: number; cumulativePnl: number; unrealizedPnl: number }[]>(`/v1/users/${address}/pnl?resolution=${res}&limit=${PNL_LIMIT[res]}`)),
-      safe('trades', phoenixGet<{ data: Record<string, string | number | null>[] }>(`/v1/users/${address}/trades_v2?traderPdaIndex=0&limit=200`)),
-      safe('funding', phoenixGet<{ events: Record<string, string>[] }>(`/v1/trader/${address}/funding-history?limit=200`)),
-      safe('liquidations', phoenixGet<{ data: Record<string, unknown>[] }>(`/v1/users/${address}/liquidation-history?limit=50`)),
-      safe('totals', phoenixGet<{ totalDeposited: number; totalWithdrawn: number }>(`/v1/users/${address}/collateral-totals`)),
-      safe('history', phoenixGet<{ data: Record<string, string | null>[] }>(`/v1/users/${address}/positions?traderPdaIndex=0&status=closed&limit=100`)),
-      getCatalog(),
-      getMarkets(),
-      getLeaderEntry(address),
+      safe('pnl', phoenixGet<TraderRaw['pnl']>(P.pnl)),
+      safe('trades', phoenixGet<TraderRaw['trades']>(P.trades)),
+      safe('funding', phoenixGet<TraderRaw['funding']>(P.funding)),
+      safe('liquidations', phoenixGet<TraderRaw['liqs']>(P.liquidations)),
+      safe('totals', phoenixGet<TraderRaw['totals']>(P.totals)),
+      safe('history', phoenixGet<TraderRaw['closed']>(P.history)),
+      getTraderCtx(address),
     ]);
-    if (!state) return { found: false as const, address };
-    const dec = new Map(catalog.map((c) => [c.symbol, c.baseLotsDecimals]));
-    const mark = new Map(markets.map((m) => [m.symbol, m.mark]));
-    const acct = positionsFromState(state, dec);
-    const positions = acct.positions
-      .map((p) => {
-        const m = mark.get(p.symbol) ?? 0;
-        return {
-          symbol: p.symbol,
-          side: p.side,
-          size: p.size,
-          entry: p.entry,
-          mark: m,
-          notional: p.size * m,
-          upnl: (p.side === 'long' ? 1 : -1) * p.size * (m - p.entry),
-          sub: p.sub,
-          liq: p.liq,
-          distance: distancePct(p.side, m, p.liq),
-          leverage: p.leverage,
-        };
-      })
-      .sort((a, b) => b.notional - a.notional);
-    const equity = acct.equity;
-    const upnl = acct.upnl;
-    const risk = {
-      tier: acct.tier,
-      state: acct.riskState,
-      maintenance: acct.maintenance,
-      initial: acct.initial,
-      leverage: equity > 0 ? acct.exposure / equity : null,
-      bufferUsed: equity > 0 ? (acct.maintenance / equity) * 100 : null,
-      nearest: positions.reduce<number | null>((a, p) => (p.distance == null ? a : a == null ? p.distance : Math.min(a, p.distance)), null),
-    };
-    const pnlSeries = (pnl ?? []).map((p) => ({ t: p.timestamp * 1000, v: Number(p.cumulativePnl) + Number(p.unrealizedPnl) }));
-    const pnlParts = (pnl ?? []).map((p) => ({ t: p.timestamp * 1000, realized: Number(p.cumulativePnl), unrealized: Number(p.unrealizedPnl) }));
-    const lastPnl = pnlParts.at(-1);
-    const headline = lastPnl ? lastPnl.realized + lastPnl.unrealized : null;
-    const started = headline != null && equity > 0 ? equity - headline : null;
-    const subs = state.snapshot?.subaccounts ?? [];
-    const collateral = subs.reduce((s, x) => s + Number((x as { collateral?: string }).collateral ?? 0) / 1e6, 0);
-    return {
-      found: true as const,
-      address,
-      resolution: res,
-      equity,
-      collateral,
-      subaccounts: subs.length,
-      activeSubaccounts: subs.filter((x) => (x.positions ?? []).length > 0).length,
-      pnlParts,
-      wallet: lastPnl ? { headline: headline!, realized: lastPnl.realized, unrealized: lastPnl.unrealized, started, pct: started && started > 0 ? (headline! / started) * 100 : null } : null,
-      pnlError: pnl == null ? 'Phoenix did not return profit history for this wallet.' : null,
-      missing,
-      upnl,
-      exposure: positions.reduce((s, p) => s + p.notional, 0),
-      risk,
-      deposited: totals?.totalDeposited ?? null,
-      withdrawn: totals?.totalWithdrawn ?? null,
-      leader,
-      positions,
-      pnlSeries,
-      trades: (trades?.data ?? []).map((t) => ({
-        symbol: String(t.marketSymbol),
-        side: Number(t.baseLotsDelta) >= 0 ? 'buy' : 'sell',
-        size: Math.abs(Number(t.baseLotsDelta)),
-        price: Number(t.price),
-        pnl: Number(t.realizedPnl ?? 0),
-        fee: Number(t.fees ?? 0),
-        role: String(t.liquidity ?? ''),
-        time: String(t.timestamp),
-        sig: String(t.signature),
-      })),
-      funding: (funding?.events ?? []).map((f) => ({
-        symbol: f.symbol,
-        amount: Number(f.fundingPayment),
-        rate: Number(f.fundingRatePercentage),
-        side: f.positionSide,
-        time: f.timestamp,
-      })),
-      liquidations: (liqs?.data ?? []).map((l) => ({
-        symbol: String(l.marketSymbol ?? l.symbol ?? ''),
-        time: String(l.timestamp ?? ''),
-        size: Number(l.baseLotsLiquidated ?? l.size ?? 0),
-        price: Number(l.price ?? 0),
-        sig: String(l.signature ?? l.transactionSignature ?? ''),
-      })),
-      history: (closed?.data ?? [])
-        .filter((p) => p.status !== 'open')
-        .slice(0, 100)
-        .map((p) => ({
-          symbol: String(p.marketSymbol),
-          side: String(p.side),
-          closedAt: String(p.closedAt ?? ''),
-          entry: Number(p.avgEntryPrice),
-          exit: Number(p.avgExitPrice),
-          size: Number(p.peakSize),
-          net: Number(p.netPnl),
-        })),
-    };
+    return buildTrader(address, res, { state, pnl, trades, funding, liqs, totals, closed }, ctx, missing);
   });
 }
 

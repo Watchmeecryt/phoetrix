@@ -5,13 +5,14 @@ import { useState } from 'react';
 import { PnlPanel, RiskCard, TraderTabs, type Res, type Trader } from '@/components/TraderParts';
 import { Empty, Kpi, Panel, Skeleton, Avatar } from '@/components/ui';
 import { useApi } from '@/components/useApi';
+import { useTrader } from '@/components/traderClient';
 import { useWallet } from '@/components/Wallet';
 import { explorerAddr, pct, short, signedUsd, usd } from '@/lib/fmt';
 
 export function TraderView({ address }: { address: string }) {
   const { address: me } = useWallet();
   const [res, setRes] = useState<Res>('1d');
-  const { data, error } = useApi<Trader>(`/api/trader/${address}?res=${res}`, { every: 30000 });
+  const { data, error } = useTrader(address, res, 30000);
   const head = (
     <div className="hero" style={{ justifyContent: 'space-between' }}>
       <div>

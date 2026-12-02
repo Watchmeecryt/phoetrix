@@ -9,88 +9,8 @@ import { getLiquidations } from './liqs';
  *   GET /v1/trader/state/{authority} (Phoenix computes the liquidation price itself)
  * - market prices: Phoenix mark and oracle prices */
 
-type Ui = { ui: string };
-export type StateResp = {
-  authority: string;
-  snapshot: {
-    subaccounts: {
-      subaccountIndex: number;
-      margin?: {
-        effectiveCollateral?: Ui;
-        unrealizedPnl?: Ui;
-        maintenanceMargin?: Ui;
-        initialMargin?: Ui;
-        riskState?: string;
-        riskTier?: string;
-        positions?: Record<string, { positionValue?: Ui; maintenanceMargin?: Ui; liquidationPrice?: Ui | string | null }>;
-      };
-      positions?: { symbol: string; basePositionLots: string; entryPriceUsd: string }[] | null;
-    }[];
-  };
-};
-
-export type RiskPosition = {
-  user: string;
-  sub: number;
-  symbol: string;
-  side: 'long' | 'short';
-  size: number;
-  value: number; // USD at mark
-  entry: number;
-  liq: number | null; // Phoenix liquidation price
-  leverage: number; // subaccount position value / effective collateral
-  tier: string;
-};
-
-export function positionsFromState(state: StateResp, decimals: Map<string, number>): { positions: RiskPosition[]; equity: number; exposure: number; maintenance: number; initial: number; upnl: number; tier: string; riskState: string } {
-  const out: RiskPosition[] = [];
-  let equity = 0, exposure = 0, maintenance = 0, initial = 0, upnl = 0;
-  let worstTier = 'safe';
-  let riskState = 'healthy';
-  const order = ['safe', 'atRisk', 'cancellable', 'liquidatable', 'backstopLiquidatable', 'highRisk'];
-  for (const s of state.snapshot?.subaccounts ?? []) {
-    const m = s.margin;
-    const ec = Number(m?.effectiveCollateral?.ui ?? 0);
-    const mp = m?.positions ?? {};
-    const subExposure = Object.values(mp).reduce((a, p) => a + Math.abs(Number(p.positionValue?.ui ?? 0)), 0);
-    equity += ec;
-    exposure += subExposure;
-    maintenance += Number(m?.maintenanceMargin?.ui ?? 0);
-    initial += Number(m?.initialMargin?.ui ?? 0);
-    upnl += Number(m?.unrealizedPnl?.ui ?? 0);
-    const tier = m?.riskTier ?? 'safe';
-    const active = (s.positions ?? []).length > 0;
-    if (active && order.indexOf(tier) > order.indexOf(worstTier)) worstTier = tier;
-    if (active && m?.riskState && m.riskState !== 'healthy') riskState = m.riskState;
-    for (const p of s.positions ?? []) {
-      const lots = Number(p.basePositionLots) / 10 ** (decimals.get(p.symbol) ?? 0);
-      if (!lots) continue;
-      const pm = mp[p.symbol];
-      const value = Math.abs(Number(pm?.positionValue?.ui ?? 0));
-      const lp = pm?.liquidationPrice;
-      const liq = Number(lp == null ? NaN : typeof lp === 'object' ? lp.ui : lp);
-      out.push({
-        user: state.authority,
-        sub: s.subaccountIndex,
-        symbol: p.symbol,
-        side: lots > 0 ? 'long' : 'short',
-        size: Math.abs(lots),
-        value,
-        entry: Number(p.entryPriceUsd),
-        liq: Number.isFinite(liq) && liq > 0 ? liq : null,
-        leverage: ec > 0 ? subExposure / ec : Infinity,
-        tier,
-      });
-    }
-  }
-  return { positions: out, equity, exposure, maintenance, initial, upnl, tier: worstTier, riskState };
-}
-
-/** Distance from mark to liquidation, in % of mark. Positive = room left before liquidation. */
-export function distancePct(side: 'long' | 'short', mark: number, liq: number | null) {
-  if (!liq || !mark) return null;
-  return side === 'long' ? ((mark - liq) / mark) * 100 : ((liq - mark) / mark) * 100;
-}
+export { positionsFromState, distancePct, type StateResp, type RiskPosition } from '../traderBuild';
+import { distancePct, positionsFromState, type StateResp, type RiskPosition } from '../traderBuild';
 
 export type AcctSummary = { user: string; equity: number; exposure: number; upnl: number; positions: number; long: number; short: number; lev: number; top: string | null; topSide: 'long' | 'short' | null };
 type Snapshot = { at: string; accounts: number; positions: RiskPosition[]; accts: AcctSummary[] };
@@ -132,6 +52,8 @@ async function scan() {
           /* account may have closed; skip */
         }
         R.progress++;
+        // First boot with no snapshot: publish partial results early (largest accounts are scanned first).
+        if (!R.snap && R.progress % 20 === 0) R.snap = { at: new Date().toISOString(), accounts, positions: [...positions], accts: [...accts] };
       }
     };
     await Promise.all([worker(), worker()]);

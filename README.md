@@ -102,6 +102,7 @@ Phoenix's API has per-trader liquidation history but no exchange-wide liquidatio
 - **Prewarm** (`lib/server/warm.ts`): at boot and on a schedule it refreshes 15m/1h/1d candles (price, volume, trade-vs-mark premium) and funding history for every market, page aggregates, the leaderboard and the top wallets, so Versus and trader pages for leaders open from cache.
 - **Background jobs** started at boot (`instrumentation.ts`): volume history, leaderboard, risk scan and liquidation backfill.
 - **Brand**: the Phoetrix mark (a phoenix flame with a rising bar chart) is the favicon, the animated chart loader and a theme-aware watermark centred behind every chart.
+- **Wallets load from the visitor's browser on a cache miss**: Versus and trader pages first ask the server's cache; if the wallet isn't there, the browser fetches it straight from Phoenix (CORS is open) in parallel, using the visitor's own rate budget, and builds it with the same code the server uses (`lib/traderBuild.ts`), like the original app did. The server is the fallback.
 - **Avatars**: each wallet gets a deterministic robot avatar from DiceBear's `bottts` style, generated on the server at `/api/avatar/<address>` (no hotlinking).
 - **Recharts** for charts; CSS-only motion that respects reduced-motion settings.
 

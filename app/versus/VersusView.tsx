@@ -7,7 +7,7 @@ import { Loader } from '@/components/Brand';
 import { IRefresh } from '@/components/icons';
 import { PnlPanel, tierLabel, type Res, type Trader } from '@/components/TraderParts';
 import { Avatar, Empty, Pager, Panel, Seg, Switch, Tip, paginate } from '@/components/ui';
-import { useApi } from '@/components/useApi';
+import { useTrader } from '@/components/traderClient';
 import { useWallet } from '@/components/Wallet';
 import { dateTime, explorerTx, num, pct, price, short, signedUsd, usd } from '@/lib/fmt';
 
@@ -160,8 +160,8 @@ export function VersusView() {
   const [group, setGroup] = useState<'all' | 'Account' | 'Profit' | 'Activity' | 'Risk'>('all');
   useEffect(() => { setIa(a); setIb(b); }, [a, b]);
   const every = auto ? 30000 : undefined;
-  const A = useApi<Trader>(a ? `/api/trader/${a}?res=${res}` : null, { every });
-  const B = useApi<Trader>(b ? `/api/trader/${b}?res=${res}` : null, { every });
+  const A = useTrader(a || null, res, every);
+  const B = useTrader(b || null, res, every);
   const updating = (a && A.loading) || (b && B.loading);
   const updated = Math.max(A.updatedAt ?? 0, B.updatedAt ?? 0);
 

@@ -2,7 +2,8 @@
 import { useEffect, useRef, useState } from 'react';
 
 /** Fetch one of our own /api endpoints, optionally re-polling while the tab is visible. */
-export function useApi<T>(url: string | null, opts: { initial?: T; every?: number } = {}) {
+/** `fetcher` replaces the plain fetch (url then only keys the request). */
+export function useApi<T>(url: string | null, opts: { initial?: T; every?: number; fetcher?: () => Promise<T> } = {}) {
   const [data, setData] = useState<T | undefined>(opts.initial);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(!opts.initial && !!url);
@@ -16,6 +17,14 @@ export function useApi<T>(url: string | null, opts: { initial?: T; every?: numbe
     const run = async () => {
       if (document.visibilityState === 'visible' || first.current) {
         try {
+          if (opts.fetcher) {
+            const j = await opts.fetcher();
+            if (!alive) return;
+            setData(j);
+            setError(null);
+            setUpdatedAt(Date.now());
+            return;
+          }
           const r = await fetch(url);
           const j = await r.json();
           if (!alive) return;
@@ -25,8 +34,8 @@ export function useApi<T>(url: string | null, opts: { initial?: T; every?: numbe
             setError(null);
             setUpdatedAt(Date.now());
           }
-        } catch {
-          if (alive) setError('Could not reach the server.');
+        } catch (e) {
+          if (alive) setError(opts.fetcher && e instanceof Error ? e.message : 'Could not reach the server.');
         } finally {
           if (alive) setLoading(false);
           first.current = false;
