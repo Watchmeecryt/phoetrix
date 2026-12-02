@@ -1,7 +1,8 @@
 'use client';
 import Link from 'next/link';
 import { CountUp } from '@/components/CountUp';
-import { PnlPanel, RiskCard, TraderTabs, type Trader } from '@/components/TraderParts';
+import { useState } from 'react';
+import { PnlPanel, RiskCard, TraderTabs, type Res, type Trader } from '@/components/TraderParts';
 import { Empty, Kpi, Panel, Skeleton } from '@/components/ui';
 import { useApi } from '@/components/useApi';
 import { useWallet } from '@/components/Wallet';
@@ -9,7 +10,8 @@ import { explorerAddr, pct, short, signedUsd, usd } from '@/lib/fmt';
 
 export function TraderView({ address }: { address: string }) {
   const { address: me } = useWallet();
-  const { data, error } = useApi<Trader>(`/api/trader/${address}`, { every: 30000 });
+  const [res, setRes] = useState<Res>('1d');
+  const { data, error } = useApi<Trader>(`/api/trader/${address}?res=${res}`, { every: 30000 });
   const head = (
     <div className="hero" style={{ justifyContent: 'space-between' }}>
       <div>
@@ -40,7 +42,7 @@ export function TraderView({ address }: { address: string }) {
         <Kpi label="Profit · all time" tip="Lifetime profit from the Phoenix leaderboard." value={l ? <span className={l.pnl.all >= 0 ? 'up' : 'down'}>{signedUsd(l.pnl.all)}</span> : '—'} sub={t.deposited != null ? `deposited ${usd(t.deposited)} · withdrawn ${usd(t.withdrawn)}` : undefined} />
       </div>
       <RiskCard t={t} />
-      <PnlPanel series={[{ name: short(address), color: '#ff7a00', points: t.pnlSeries }]} />
+      <PnlPanel res={res} onRes={setRes} traders={[{ name: short(address), color: '#ff7a00', parts: t.pnlParts }]} />
       <TraderTabs t={t} />
     </>
   );

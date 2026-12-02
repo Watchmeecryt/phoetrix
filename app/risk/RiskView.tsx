@@ -161,7 +161,7 @@ export function RiskView() {
                   {np.rows.map((n, i) => (
                     <tr key={n.user + n.symbol + i}>
                       <td><Addr address={n.user} /></td>
-                      <td className="sym"><Link href={`/live/${n.symbol}`}>{n.symbol}</Link></td>
+                      <td className="sym"><Link href={`/markets/${n.symbol}`}>{n.symbol}</Link></td>
                       <td><span className={`tag ${n.side === 'long' ? 'up' : 'down'}`}>{n.side === 'long' ? 'Long' : 'Short'}</span></td>
                       <td className="r num">{usd(n.value)}</td>
                       <td className="r num hide-sm">{Number.isFinite(n.leverage) ? `${n.leverage.toFixed(1)}×` : '—'}</td>
@@ -187,7 +187,7 @@ export function RiskView() {
               <tbody>
                 {lp.rows.map((f, i) => (
                   <tr key={f.sig + i}>
-                    <td className="sym"><Link href={`/live/${f.symbol}`}>{f.symbol}</Link></td>
+                    <td className="sym"><Link href={`/markets/${f.symbol}`}>{f.symbol}</Link></td>
                     <td><span className={`tag ${f.side === 'sell' ? 'up' : 'down'}`}>{f.side === 'sell' ? 'Long' : 'Short'}</span></td>
                     <td className="r num">{price(f.price)}</td>
                     <td className="r num hide-sm">{num(f.size, 4)}</td>
@@ -205,7 +205,7 @@ export function RiskView() {
           {liq.byMarket.length ? (
             <div className="bars">
               {liq.byMarket.slice(0, 8).map((m) => (
-                <Link key={m.symbol} href={`/live/${m.symbol}`} className="bar-row">
+                <Link key={m.symbol} href={`/markets/${m.symbol}`} className="bar-row">
                   <span className="sym">{m.symbol}</span>
                   <div className="bar-track"><div className="bar-fill" style={{ width: `${(m.value / liq.byMarket[0].value) * 100}%` }} /></div>
                   <span className="num" style={{ textAlign: 'right' }}>{usd(m.value)}</span>
@@ -223,7 +223,7 @@ export function RiskView() {
             <tbody>
               {fp.rows.map((f) => (
                 <tr key={f.symbol}>
-                  <td><Sym symbol={f.symbol} logo={f.logo} href={`/live/${f.symbol}`} /></td>
+                  <td><Sym symbol={f.symbol} logo={f.logo} href={`/markets/${f.symbol}`} /></td>
                   <td className="r num">{price(f.mark)}</td>
                   <td className="r num">{price(f.oracle)}</td>
                   <td className={`r num ${Math.abs(f.gapBps) >= 50 ? 'down' : Math.abs(f.gapBps) >= 15 ? '' : 'muted'}`}>{f.gapBps > 0 ? '+' : ''}{f.gapBps.toFixed(1)} bps</td>

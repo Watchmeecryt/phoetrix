@@ -3,14 +3,20 @@
 > Live analytics and risk dashboard for Phoenix perpetual futures on Solana. Read-only; all data comes from Phoenix's public API.
 
 ## Pages
-- /: Pulse. 24h volume, open interest, volume history, open-interest leaders, market and funding heatmaps, gainers and losers.
-- /markets: Screener of every Phoenix market (price, 24h change, volume, open interest, funding, max leverage).
-- /live and /live/{SYMBOL}: Live trade tape, price chart and order book.
-- /funding?m={SYMBOL}: Funding rates, who pays, funding history.
-- /risk: Leverage distribution, liquidation-price clusters, positions near liquidation, market risk score, 24h liquidations, mark vs oracle price.
-- /leaderboard: Traders by profit, return or volume (24h, 7d, 30d, all time).
-- /trader/{WALLET}: Trader profile with risk card, profit chart, positions, trades, funding, closed positions, liquidations.
-- /versus?a={WALLET}&b={WALLET}: Two traders compared.
+- /: Overview. TVL, open interest, volume, fees, accounts, volume explorer by market, OI and TVL history, fees, taker flow, trader profitability, heatmaps, OI leaders, gainers and losers, volatility, correlation.
+- /markets: Screener of every Phoenix market with sectors, sparklines and open-interest cap usage.
+- /markets/{SYMBOL}: Market page: price and volume, funding history, premium, depth, liquidation map, book balance, order book, live trades.
+- /rwa: Stocks, ETFs, commodities and FX markets.
+- /funding: Funding history across markets, yearly funding by market, pressure map, carry ladder, funding board.
+- /open-interest: Open interest history, share, by market, cap usage.
+- /live: Live trade tape.
+- /traders: Activity, profitability, leverage by side, leaders, biggest books, full leaderboard.
+- /trader/{WALLET}: Trader profile with risk card, PnL chart (5m to 1d buckets), positions, trades, funding, closed positions, liquidations.
+- /versus?a={WALLET}&b={WALLET}: Two wallets compared: PnL, portfolio, 24 scored stats, PnL overlay, risk, exposure, positions, fills, funding.
+- /risk: Leverage distribution, liquidation-price clusters, positions near liquidation, market risk score, mark vs oracle price.
+- /liquidations: 24h liquidations by hour, market and side, liquidation map, positions at risk, liquidation tape.
+- /fees: Fees and TVL (DefiLlama), take rate, fee yield, estimated fees by market.
+- /global: Global crypto context from CoinGecko, DefiLlama and alternative.me (not Phoenix data).
 
 ## JSON API
 - /api/markets: all markets with live stats.
@@ -22,6 +28,11 @@
 - /api/leaderboard?window=1d|7d|30d|all&sort=pnl|roi|vol&page=N&q=PREFIX
 - /api/trader/{WALLET or name.sol}: trader profile.
 - /api/risk: risk scan and 24h liquidations.
+- /api/overview: everything on the overview page.
+- /api/exchange: daily exchange volume, open interest, TVL and fees.
+- /api/volumes?symbols=A,B or ?day=MS: per-market daily volume.
+- /api/liquidations, /api/liqmap/{SYMBOL}: liquidations and liquidation map.
+- /api/traders, /api/flows, /api/analytics, /api/global, /api/funding-multi?symbols=A,B
 
 ## Notes
 - Risk numbers come from Phoenix's own liquidation prices and margin for the largest and most active accounts; coverage is reported per market.

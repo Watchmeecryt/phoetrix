@@ -12,7 +12,7 @@ import type { LeaderEntry, Window } from '@/lib/types';
 type Resp = { at: string; total: number; traders: number; inProfit: number; active: number; rows: (LeaderEntry & { place: number })[] };
 const WL: Record<Window, string> = { '1d': '24h', '7d': '7 days', '30d': '30 days', all: 'all time' };
 
-export function LeaderboardView() {
+export function LeaderboardView({ embedded = false }: { embedded?: boolean }) {
   const router = useRouter();
   const { address } = useWallet();
   const [window, setWindow] = useState<Window>('7d');
@@ -26,6 +26,8 @@ export function LeaderboardView() {
 
   return (
     <>
+      {embedded ? null : (
+        <>
       <div className="hero"><div><h2>Leaderboard</h2><p>Who is winning on Phoenix. Rank every trader by profit, return or volume, then open a profile or put two traders head to head.</p></div></div>
       <div className="grid g-kpi">
         <Kpi label="Traders ranked" tip="Phoenix accounts on the official leaderboard." value={data ? <CountUp value={data.traders} format={(v) => Math.round(v).toLocaleString()} /> : '…'} />
@@ -34,6 +36,8 @@ export function LeaderboardView() {
         <Kpi label="Updated" tip="The leaderboard refreshes every 10 minutes." value={data ? new Date(data.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC' : '…'} />
         <Kpi label="Your rank" tip="Connect a wallet to see where you stand." value={address ? <Link className="accent" href={`/trader/${address}`}>My profile</Link> : '—'} />
       </div>
+        </>
+      )}
       <Panel
         title="Top traders"
         note={`by ${sort === 'pnl' ? 'profit' : sort === 'roi' ? 'return' : 'volume'} · ${WL[window]}`}

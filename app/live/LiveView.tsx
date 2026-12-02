@@ -8,7 +8,7 @@ import { useApi } from '@/components/useApi';
 import { ago, day, explorerTx, num, pct, price, usd } from '@/lib/fmt';
 import type { Book, Fill, MarketRow } from '@/lib/types';
 
-function useStream(symbol: string | null) {
+export function useStream(symbol: string | null) {
   const [fills, setFills] = useState<Fill[]>([]);
   const [book, setBook] = useState<Book | null>(null);
   const [live, setLive] = useState(false);
@@ -33,7 +33,7 @@ function useStream(symbol: string | null) {
   return { fills, book, live };
 }
 
-function Tape({ fills, showSymbol }: { fills: Fill[]; showSymbol: boolean }) {
+export function Tape({ fills, showSymbol }: { fills: Fill[]; showSymbol: boolean }) {
   const [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((x) => x + 1), 5000); return () => clearInterval(t); }, []);
   if (!fills.length) return <Empty>Waiting for the next trade…</Empty>;
@@ -53,7 +53,7 @@ function Tape({ fills, showSymbol }: { fills: Fill[]; showSymbol: boolean }) {
         <tbody>
           {fills.slice(0, 16).map((f, i) => (
             <tr key={f.sig + f.price + f.size + i} className={i === 0 ? 'flash' : ''}>
-              {showSymbol ? <td><Link href={`/live/${f.symbol}`} className="sym">{f.symbol}</Link></td> : null}
+              {showSymbol ? <td><Link href={`/markets/${f.symbol}`} className="sym">{f.symbol}</Link></td> : null}
               <td><span className={`tag ${f.side === 'buy' ? 'up' : 'down'}`}>{f.side === 'buy' ? 'Buy' : 'Sell'}</span></td>
               <td className="r num">{price(f.price)}</td>
               <td className="r num">{num(f.size, 4)}</td>
@@ -67,7 +67,7 @@ function Tape({ fills, showSymbol }: { fills: Fill[]; showSymbol: boolean }) {
   );
 }
 
-function OrderBook({ book }: { book: Book | null }) {
+export function OrderBook({ book }: { book: Book | null }) {
   if (!book) return <Empty>Loading the order book…</Empty>;
   const asks = book.asks.slice(0, 12);
   const bids = book.bids.slice(0, 12);
@@ -107,7 +107,7 @@ export function LiveView({ symbol }: { symbol: string | null }) {
   const top = useMemo(() => (markets ?? []).slice(0, 12), [markets]);
 
   const picker = (
-    <select className="input" value={symbol ?? ''} onChange={(e) => router.push(e.target.value ? `/live/${e.target.value}` : '/live')} aria-label="Choose market">
+    <select className="input" value={symbol ?? ''} onChange={(e) => router.push(e.target.value ? `/markets/${e.target.value}` : "/live")} aria-label="Choose market">
       <option value="">All markets</option>
       {(markets ?? []).map((x) => <option key={x.symbol} value={x.symbol}>{x.symbol} · {x.name}</option>)}
     </select>
@@ -122,7 +122,7 @@ export function LiveView({ symbol }: { symbol: string | null }) {
           <Panel title="All trades" note={status} right={picker}><Tape fills={fills} showSymbol /></Panel>
           <Panel title="Most traded today">
             {top.map((r) => (
-              <Link key={r.symbol} href={`/live/${r.symbol}`} className="list-row">
+              <Link key={r.symbol} href={`/markets/${r.symbol}`} className="list-row">
                 <Sym symbol={r.symbol} logo={r.logo} />
                 <span className="sp" />
                 <span className="num">{usd(r.volume24h)}</span>

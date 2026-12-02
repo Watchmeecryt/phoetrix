@@ -1,5 +1,4 @@
-import { LeaderboardView } from './LeaderboardView';
-export const metadata = { title: 'Leaderboard' };
+import { redirect } from 'next/navigation';
 export default function Page() {
-  return <LeaderboardView />;
+  redirect('/traders');
 }

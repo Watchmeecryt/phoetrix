@@ -17,6 +17,11 @@ export type MarketRow = {
   maxLeverage: number;
   takerFee: number;
   makerFee: number;
+  sector: string; // L1, DeFi, Meme, FX, ETF, Stocks, Commodities, Crypto
+  oiCapUsd: number | null; // Phoenix open-interest cap at mark
+  util: number | null; // open interest ÷ cap, %
+  nextFunding: number | null; // ms timestamp of the next funding payment
+  spark: number[]; // last ~24 hourly closes
 };
 
 export type Fill = {

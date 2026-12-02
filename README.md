@@ -22,29 +22,40 @@ Built for the Solana Foundation **Perps and Prediction Markets** hackathon (Infr
 
 ## What it does
 
-- **Pulse**: 24h volume, open interest, all-time volume since launch, volume chart (hourly or daily, cumulative or per period, 24h / 7d / 30d / all), open-interest leaders, market heatmap, funding heatmap, top gainers and losers.
-- **Markets**: every Phoenix market in one sortable, searchable screener with asset-class filters.
-- **Live**: a real-time trade tape across all markets, plus a per-market page with price chart, order book and tape.
-- **Funding**: current, 8-hour and yearly funding for every market, who pays, and funding history per market.
-- **Risk**: leverage distribution, liquidation-price clusters, positions closest to liquidation, a per-market risk score, 24h liquidations, and mark vs oracle price per market.
-- **Leaderboard**: all Phoenix traders by profit, return or volume over 24h / 7d / 30d / all time.
-- **Traders**: any wallet or `.sol` name: account value, risk card, profit chart, open positions, trades, funding, closed positions and liquidations.
-- **Versus**: two traders side by side, with the winner of each stat marked.
+- **Overview**: TVL, open interest, 24h and all-time volume, all-time fees, accounts, long/short split, 24h liquidations, top pair and best mover. A volume explorer (stacked by market, total or share %, 7D–All ranges, cumulative switch, Top 5 / Top 10 / pick markets, drag-to-zoom brush, click a day for its per-market split, all-time volume by market). Open-interest history, TVL with turnover, fees with cumulative line, hourly taker flow, trader profitability, market heatmap, long vs short positioning, OI leader tiles with sparklines, gainers and losers, 24h realised volatility, correlation matrix and funding heatmap.
+- **Perp markets**: screener with sector chips, sparklines, open-interest cap usage and table or card layout; sector donut, sector comparison and top open interest.
+- **Stocks & commodities**: the same view limited to stocks, ETFs, commodities and FX.
+- **Market pages** (`/markets/[symbol]`): mark, 24h range, volume, open interest and cap, funding with countdown, mark vs oracle, spread and fees; price, mark and volume chart (or trades) with zoom; funding history with cumulative; trade-vs-mark premium; depth chart; liquidation map; book balance gauge with liquidity bands; live order book and tape.
+- **Funding & carry**: multi-market funding history (yearly, hourly or cumulative), yearly funding by market, a funding pressure bubble map, a carry ladder (perp leg only, labelled), and a board with the next-payment countdown and funding paid per hour.
+- **Open interest**: history with volume, OI ÷ TVL and volume ÷ OI ratios, share donut, OI by market, markets closest to their cap and a full table.
+- **Live trades**: real-time tape across all markets.
+- **Traders**: activity funnel, profitability, leverage by side, leaders by profit, volume, size and losses, biggest open books, and the full leaderboard.
+- **Trader profiles**: account value, risk card, PnL with 5m–1d buckets split into realised and open, positions, trades, funding, closed positions and liquidations.
+- **Versus**: two wallets head to head. Enter-to-compare with validation and swap, live badge, last-updated time, auto-refresh switch, refresh button and PnL bucket (5m–1d); wallet PnL banners, portfolio cards, PnL and equity gaps, 24 scored stats, overlaid PnL (total, realised, open, all parts; cumulative or per bucket), side-by-side risk gauges, exposure by market and each wallet's positions, fills, funding and closed trades.
+- **Risk**: leverage distribution, liquidation-price clusters, positions closest to liquidation, per-market risk score and mark vs oracle price.
+- **Liquidations**: 24h liquidations by hour, by market and by side, a per-market liquidation map, positions at risk and the liquidation tape.
+- **Fees & TVL**: daily, weekly or monthly fees with cumulative line, take rate, volume vs fee rate, fee yield on TVL, estimated fees by market (labelled as estimates) and an estimated monthly table.
+- **Global context**: crypto market cap, BTC dominance, Fear & Greed, BTC price, Solana and Phoenix TVL, chains by TVL, top 10 coins and trending coins (non-Phoenix data, labelled).
+- **Everywhere**: grouped sidebar that collapses to icons, a slide-in drawer on phones, ⌘K search for pages, markets and wallets, full-screen charts, light and dark themes, full-width layout from phone to 2560px.
 - **Wallet**: connect Phantom, Solflare or Backpack (read-only, nothing is signed) to jump to your own profile, see your row on the leaderboard, or put yourself in Versus.
-- Light and dark themes, built for phones, tablets and desktops.
 
 ## Pages
 
 | Path | What you see |
 | --- | --- |
-| `/` | Pulse: the whole exchange at a glance |
-| `/markets` | Screener |
-| `/live`, `/live/[symbol]` | Live tape, price chart, order book |
-| `/funding?m=SYMBOL` | Funding rates and history |
-| `/risk` | Liquidation clusters, leverage, near-liquidation positions, liquidations, price feed health |
-| `/leaderboard` | Trader rankings |
+| `/` | Overview |
+| `/markets`, `/markets/[symbol]` | Screener and market pages |
+| `/rwa` | Stocks, ETFs, commodities and FX |
+| `/funding` | Funding and carry |
+| `/open-interest` | Open interest |
+| `/live` | Live tape |
+| `/traders` | Trader stats and leaderboard (`/leaderboard` redirects here) |
 | `/trader`, `/trader/[address]` | Trader search and profiles |
 | `/versus?a=&b=` | Head to head |
+| `/risk` | Liquidation clusters, leverage, near-liquidation positions, price feed health |
+| `/liquidations` | 24h liquidations and liquidation maps |
+| `/fees` | Fees and TVL |
+| `/global` | Global market context |
 
 ## Where the data comes from
 
@@ -59,6 +70,9 @@ Everything comes from **Phoenix's public API** (`perp-api.phoenix.trade`), read 
 | Price candles, volume history | `GET /v1/candles/{symbol}` |
 | Funding history | `GET /v1/funding/overview/{symbol}` |
 | Leaderboard | `GET /v1/exchange/leaderboard` |
+| Exchange daily volume and open interest | `GET /v1/exchange/stats` |
+| TVL and daily fees | DefiLlama `protocol/phoenix-perp` and `summary/fees/phoenix-perp` (not Phoenix) |
+| Global context | CoinGecko, DefiLlama and alternative.me (not Phoenix; labelled in the app) |
 | Trader positions, margin, liquidation prices | `GET /v1/trader/state/{wallet}` |
 | Trader profit history, trades, funding, liquidations, deposits | `GET /v1/users/{wallet}/…` |
 

@@ -92,7 +92,8 @@ export function distancePct(side: 'long' | 'short', mark: number, liq: number | 
   return side === 'long' ? ((mark - liq) / mark) * 100 : ((liq - mark) / mark) * 100;
 }
 
-type Snapshot = { at: string; accounts: number; positions: RiskPosition[] };
+export type AcctSummary = { user: string; equity: number; exposure: number; upnl: number; positions: number; long: number; short: number; lev: number; top: string | null; topSide: 'long' | 'short' | null };
+type Snapshot = { at: string; accounts: number; positions: RiskPosition[]; accts: AcctSummary[] };
 const g = globalThis as unknown as { __esRisk?: { snap: Snapshot | null; running: boolean; timer?: NodeJS.Timeout; progress: number; target: number } };
 const R = (g.__esRisk ??= { snap: null, running: false, progress: 0, target: 0 });
 
@@ -108,6 +109,7 @@ async function scan() {
     R.target = users.length;
     R.progress = 0;
     const positions: RiskPosition[] = [];
+    const accts: AcctSummary[] = [];
     let accounts = 0;
     let i = 0;
     const worker = async () => {
@@ -118,6 +120,13 @@ async function scan() {
           const r = positionsFromState(st, dec);
           accounts++;
           positions.push(...r.positions);
+          let long = 0, short = 0;
+          let top: RiskPosition | null = null;
+          for (const p of r.positions) {
+            if (p.side === 'long') long += p.value; else short += p.value;
+            if (!top || p.value > top.value) top = p;
+          }
+          accts.push({ user: u, equity: r.equity, exposure: r.exposure, upnl: r.upnl, positions: r.positions.length, long, short, lev: r.equity > 0 ? r.exposure / r.equity : 0, top: top?.symbol ?? null, topSide: top?.side ?? null });
         } catch {
           /* account may have closed; skip */
         }
@@ -126,7 +135,7 @@ async function scan() {
       }
     };
     await Promise.all([worker(), worker()]);
-    R.snap = { at: new Date().toISOString(), accounts, positions };
+    R.snap = { at: new Date().toISOString(), accounts, positions, accts };
   } finally {
     R.running = false;
   }
@@ -227,3 +236,57 @@ function feedRows(markets: Awaited<ReturnType<typeof getMarkets>>) {
 }
 
 export type RiskData = Awaited<ReturnType<typeof getRisk>>;
+
+/** Liquidation map for one market: tracked position value by liquidation price level, longs below mark, shorts above. */
+export async function getLiqMap(symbol: string, levels = 36, span = 25) {
+  const snap = R.snap;
+  const m = (await getMarkets()).find((x) => x.symbol === symbol);
+  if (!snap || !m || !m.mark) return { ready: !!snap, symbol, mark: m?.mark ?? 0, rows: [] as { price: number; long: number; short: number }[] };
+  const lo = m.mark * (1 - span / 100);
+  const hi = m.mark * (1 + span / 100);
+  const step = (hi - lo) / levels;
+  const rows = Array.from({ length: levels }, (_, i) => ({ price: lo + step * (i + 0.5), long: 0, short: 0 }));
+  for (const p of snap.positions) {
+    if (p.symbol !== symbol || !p.liq || p.liq < lo || p.liq >= hi) continue;
+    const i = Math.min(levels - 1, Math.floor((p.liq - lo) / step));
+    const v = p.size * m.mark;
+    if (p.side === 'long') rows[i].long += v; else rows[i].short += v;
+  }
+  return { ready: true, symbol, mark: m.mark, rows: rows.reverse() };
+}
+
+const LEV_SIDE = [
+  { l: '≤2×', max: 2 },
+  { l: '2–5×', max: 5 },
+  { l: '5–10×', max: 10 },
+  { l: '10–20×', max: 20 },
+  { l: '20×+', max: Infinity },
+];
+
+/** Account-level view of the scan: who holds the most, who is up the most, how leverage splits by side. */
+export function getScanSummary() {
+  const snap = R.snap;
+  if (!snap) return { ready: false as const, progress: R.progress, target: R.target };
+  const open = snap.accts.filter((a) => a.positions > 0);
+  const lev = LEV_SIDE.map((b) => ({ bucket: b.l, long: 0, short: 0 }));
+  for (const p of snap.positions) {
+    const l = Number.isFinite(p.leverage) ? p.leverage : 100;
+    const i = LEV_SIDE.findIndex((b) => l <= b.max);
+    if (p.side === 'long') lev[i].long += p.value; else lev[i].short += p.value;
+  }
+  const longOi = open.reduce((s, a) => s + a.long, 0);
+  const shortOi = open.reduce((s, a) => s + a.short, 0);
+  return {
+    ready: true as const,
+    at: snap.at,
+    scanned: snap.accounts,
+    openAccounts: open.length,
+    longOi,
+    shortOi,
+    longPositions: snap.positions.filter((p) => p.side === 'long').length,
+    shortPositions: snap.positions.filter((p) => p.side === 'short').length,
+    lev,
+    byExposure: [...open].sort((a, b) => b.exposure - a.exposure).slice(0, 10),
+    byUpnl: [...open].sort((a, b) => b.upnl - a.upnl).slice(0, 10),
+  };
+}

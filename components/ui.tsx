@@ -1,20 +1,80 @@
 'use client';
 import Link from 'next/link';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { IExpand } from './icons';
 import { short, explorerAddr } from '@/lib/fmt';
 
-export function Panel({ title, note, right, children, pad = false, id, tip }: { title: string; note?: ReactNode; right?: ReactNode; children: ReactNode; pad?: boolean; id?: string; tip?: string }) {
+export function Panel({ title, note, right, children, pad = false, id, tip, expandable = false, className = '', toolbar }: { title: string; note?: ReactNode; right?: ReactNode; children: ReactNode; pad?: boolean; id?: string; tip?: string; expandable?: boolean; className?: string; toolbar?: ReactNode }) {
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    if (!full) return;
+    const k = (e: KeyboardEvent) => e.key === 'Escape' && setFull(false);
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [full]);
   return (
-    <section className="panel" id={id}>
+    <section className={`panel ${full ? 'full' : ''} ${className}`} id={id}>
       <div className="panel-h">
         <h2>{title}{tip ? <Tip text={tip} /> : null}</h2>
         {note ? <span className="note">{note}</span> : null}
         <span className="sp" />
         {right}
+        {expandable ? (
+          <button type="button" className="x-btn" onClick={() => setFull((f) => !f)} aria-label={full ? 'Close full screen' : 'Full screen'} title={full ? 'Close (Esc)' : 'Full screen'}>
+            {full ? '✕' : <IExpand />}
+          </button>
+        ) : null}
       </div>
+      {toolbar ? <div className="toolbar">{toolbar}</div> : null}
       {pad ? <div className="panel-b">{children}</div> : children}
     </section>
   );
+}
+
+export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} className={`switch ${on ? 'on' : ''}`} onClick={() => onChange(!on)} style={{ background: 'none', border: 0, padding: 0 }}>
+      <i />
+      {label}
+    </button>
+  );
+}
+
+export function Chips<T extends string>({ value, options, onToggle }: { value: T[]; options: { v: T; l: string; img?: string | null; color?: string }[]; onToggle: (v: T) => void }) {
+  return (
+    <div className="chips">
+      {options.map((o) => (
+        <button key={o.v} type="button" className={value.includes(o.v) ? 'on' : ''} aria-pressed={value.includes(o.v)} onClick={() => onToggle(o.v)}>
+          {o.color ? <i style={{ background: o.color }} /> : null}
+          {o.img ? <img src={o.img} alt="" /> : null}
+          {o.l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export type Range = '1D' | '7D' | '30D' | '90D' | '1Y' | 'ALL';
+export const RANGES: { v: Range; l: string }[] = [
+  { v: '7D', l: '7D' },
+  { v: '30D', l: '30D' },
+  { v: '90D', l: '90D' },
+  { v: '1Y', l: '1Y' },
+  { v: 'ALL', l: 'All' },
+];
+export function inRange<T extends { t: number }>(rows: T[], r: Range) {
+  if (r === 'ALL') return rows;
+  const d = { '1D': 1, '7D': 7, '30D': 30, '90D': 90, '1Y': 365 }[r];
+  const cut = Date.now() - d * 86400000;
+  return rows.filter((x) => x.t >= cut);
+}
+export function cumulate<T extends Record<string, number>>(rows: T[], keys: string[]) {
+  const acc: Record<string, number> = {};
+  return rows.map((r) => {
+    const o: Record<string, number> = { ...r };
+    for (const k of keys) { acc[k] = (acc[k] || 0) + (Number(r[k]) || 0); o[k] = acc[k]; }
+    return o as T;
+  });
 }
 
 export function Kpi({ label, value, sub, tip }: { label: string; value: ReactNode; sub?: ReactNode; tip?: string }) {

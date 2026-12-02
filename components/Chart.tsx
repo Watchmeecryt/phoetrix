@@ -1,15 +1,22 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
-  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis,
+  Area, Bar, Brush, CartesianGrid, Cell, ComposedChart, Legend as _L, Line, Pie, PieChart, ReferenceLine, ResponsiveContainer,
+  Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis, BarChart,
 } from 'recharts';
 
-const VARS = ['--muted', '--border', '--border-strong', '--hover', '--down', '--fg', '--bg'] as const;
+void _L;
+/** Phoenix-orange-first palette for multi-series charts. */
+export const PALETTE = ['#ff7a00', '#60a5fa', '#22c55e', '#f472b6', '#facc15', '#a78bfa', '#2dd4bf', '#f87171', '#94a3b8', '#fb923c', '#38bdf8', '#84cc16'];
+export const UP = '#22c55e';
+export const DOWN = '#ef4444';
+
+const VARS = ['--muted', '--border', '--border-strong', '--hover', '--down', '--up', '--fg', '--bg', '--card'] as const;
 type Theme = Record<(typeof VARS)[number], string>;
-const FALLBACK: Theme = { '--muted': '#8a8a8a', '--border': '#2a2a2a', '--border-strong': '#444', '--hover': 'rgba(255,255,255,.05)', '--down': '#ef4444', '--fg': '#f5f5f5', '--bg': '#000' };
+const FALLBACK: Theme = { '--muted': '#9ca3af', '--border': '#2e2e2e', '--border-strong': '#404040', '--hover': 'rgba(255,122,0,.08)', '--down': '#ef4444', '--up': '#22c55e', '--fg': '#fff', '--bg': '#000', '--card': '#141414' };
 
 /** SVG attributes can't use CSS variables, so read the theme colours and follow theme changes. */
-function useTheme(): Theme {
+export function useTheme(): Theme {
   const [th, setTh] = useState<Theme>(FALLBACK);
   useEffect(() => {
     const read = () => {
@@ -24,25 +31,120 @@ function useTheme(): Theme {
   return th;
 }
 
-export type Series = { name: string; color: string; points: { t: number; v: number }[] };
+const tipStyle = { background: 'var(--bg)', border: '1px solid var(--border-strong)', borderRadius: 0, fontSize: 12, fontFamily: 'var(--font-mono)', boxShadow: '0 8px 24px rgba(0,0,0,.35)' };
+const anim = { isAnimationActive: true, animationDuration: 650, animationEasing: 'ease-out' as const };
 
-/** Recharts wrapper in the Phoenix orange style: crosshair tooltip, animated transitions. */
-export function Chart({
-  series,
-  type = 'line',
-  height = 240,
-  fmtY,
-  fmtX,
-  zero = false,
+/* ---------------- Composed time series ---------------- */
+
+export type SeriesSpec = {
+  key: string;
+  name?: string;
+  color?: string;
+  kind?: 'bar' | 'line' | 'area';
+  axis?: 'left' | 'right';
+  stack?: string;
+  dashed?: boolean;
+  signColor?: boolean; // bars: red when negative
+};
+
+/** One chart for bars, lines and areas (stacked or not, one or two axes) with crosshair tooltip,
+ * clickable legend to hide series and an optional brush to zoom into a window. */
+export function TSChart({
+  data, series, height = 280, fmtY, fmtY2, fmtX, brush = false, legend, zero = false, onPick, xKey = 't', yDomain, refY,
 }: {
-  series: Series[];
-  type?: 'line' | 'bar' | 'area';
+  data: Record<string, number>[];
+  series: SeriesSpec[];
   height?: number;
   fmtY: (v: number) => string;
+  fmtY2?: (v: number) => string;
   fmtX: (t: number) => string;
+  brush?: boolean;
+  legend?: boolean;
   zero?: boolean;
+  onPick?: (t: number) => void;
+  xKey?: string;
+  yDomain?: [number | string, number | string];
+  refY?: { y: number; label: string };
 }) {
   const th = useTheme();
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const specs = series.map((s, i) => ({ kind: 'line' as const, axis: 'left' as const, color: PALETTE[i % PALETTE.length], name: s.key, ...s }));
+  const showLegend = legend ?? specs.length > 1;
+  const hasRight = specs.some((s) => s.axis === 'right');
+  if (!data.length) return <div className="empty" style={{ height }}>No data yet.</div>;
+  const tick = { fill: th['--muted'], fontSize: 10 };
+  return (
+    <div className="viz">
+      {showLegend ? (
+        <div className="legend" role="group" aria-label="Series">
+          {specs.map((s) => (
+            <button key={s.key} type="button" className={hidden.has(s.key) ? 'off' : ''} aria-pressed={!hidden.has(s.key)}
+              onClick={() => setHidden((h) => { const n = new Set(h); if (n.has(s.key)) n.delete(s.key); else n.add(s.key); return n; })}>
+              <i style={{ background: s.color }} className={s.kind === 'line' ? 'ln' : ''} />{s.name}
+            </button>
+          ))}
+          {hidden.size ? <button type="button" className="reset" onClick={() => setHidden(new Set())}>Show all</button> : null}
+        </div>
+      ) : null}
+      <div className="chart" style={{ height }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <ComposedChart data={data} margin={{ top: 8, right: hasRight ? 4 : 10, left: 0, bottom: 0 }} barCategoryGap="12%" stackOffset="sign"
+            onClick={onPick ? (e: { activeLabel?: string | number }) => { if (e?.activeLabel != null) onPick(Number(e.activeLabel)); } : undefined}
+            style={onPick ? { cursor: 'pointer' } : undefined}>
+            <defs>
+              {specs.map((s) => (
+                <linearGradient key={s.key} id={`g-${s.key.replace(/[^a-z0-9]/gi, '')}`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor={s.color} stopOpacity={s.stack ? 0.75 : 0.35} />
+                  <stop offset="100%" stopColor={s.color} stopOpacity={s.stack ? 0.35 : 0.02} />
+                </linearGradient>
+              ))}
+            </defs>
+            <CartesianGrid stroke={th['--border']} vertical={false} />
+            <XAxis dataKey={xKey} tickFormatter={fmtX} minTickGap={36} tick={tick} tickLine={false} axisLine={{ stroke: th['--border'] }} />
+            <YAxis yAxisId="left" tickFormatter={fmtY} width={66} tick={tick} tickLine={false} axisLine={false} domain={yDomain ?? ['auto', 'auto']} />
+            {hasRight ? <YAxis yAxisId="right" orientation="right" tickFormatter={fmtY2 ?? fmtY} width={66} tick={tick} tickLine={false} axisLine={false} /> : null}
+            <Tooltip
+              cursor={{ stroke: th['--muted'], strokeDasharray: '3 3', fill: th['--hover'] }}
+              contentStyle={tipStyle}
+              labelStyle={{ color: th['--muted'], marginBottom: 4 }}
+              itemStyle={{ padding: 0 }}
+              labelFormatter={(t) => fmtX(Number(t))}
+              formatter={(v: number, name: string, item: { dataKey?: string | number }) => {
+                const s = specs.find((x) => x.key === item.dataKey);
+                return [(s?.axis === 'right' && fmtY2 ? fmtY2 : fmtY)(v), name];
+              }}
+            />
+            {zero ? <ReferenceLine yAxisId="left" y={0} stroke={th['--muted']} strokeDasharray="3 3" /> : null}
+            {refY ? <ReferenceLine yAxisId="left" y={refY.y} stroke="#ff7a00" strokeDasharray="4 3" label={{ value: refY.label, fill: '#ff7a00', fontSize: 10, position: 'insideTopRight' }} /> : null}
+            {specs.filter((s) => !hidden.has(s.key)).map((s) => {
+              const common = { key: s.key, dataKey: s.key, name: s.name, yAxisId: s.axis, ...anim };
+              if (s.kind === 'bar')
+                return (
+                  <Bar {...common} fill={s.color} stackId={s.stack} maxBarSize={36} radius={0}>
+                    {s.signColor ? data.map((r, i) => <Cell key={i} fill={(r[s.key] ?? 0) < 0 ? DOWN : s.color} />) : null}
+                  </Bar>
+                );
+              if (s.kind === 'area')
+                return <Area {...common} type="monotone" stroke={s.color} strokeWidth={s.stack ? 1 : 2} fill={`url(#g-${s.key.replace(/[^a-z0-9]/gi, '')})`} stackId={s.stack} dot={false} activeDot={{ r: 3 }} connectNulls />;
+              return <Line {...common} type="monotone" stroke={s.color} strokeWidth={2} strokeDasharray={s.dashed ? '5 4' : undefined} dot={false} activeDot={{ r: 3 }} connectNulls />;
+            })}
+            {brush && data.length > 12 ? (
+              <Brush dataKey={xKey} height={22} stroke="#ff7a00" fill={th['--card']} travellerWidth={8} tickFormatter={fmtX} />
+            ) : null}
+          </ComposedChart>
+        </ResponsiveContainer>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- Back-compat single/multi series wrapper ---------------- */
+
+export type Series = { name: string; color: string; points: { t: number; v: number }[] };
+
+export function Chart({ series, type = 'line', height = 240, fmtY, fmtX, zero = false, brush = false }: {
+  series: Series[]; type?: 'line' | 'bar' | 'area'; height?: number; fmtY: (v: number) => string; fmtX: (t: number) => string; zero?: boolean; brush?: boolean;
+}) {
   const rows = useMemo(() => {
     const map = new Map<number, Record<string, number>>();
     for (const s of series) for (const p of s.points) {
@@ -52,64 +154,197 @@ export function Chart({
     }
     return [...map.values()].sort((a, b) => a.t - b.t);
   }, [series]);
-  if (!rows.length) return <div className="empty" style={{ height }}>No data yet.</div>;
+  return (
+    <TSChart data={rows} height={height} fmtY={fmtY} fmtX={fmtX} zero={zero} brush={brush} legend={series.length > 1}
+      series={series.map((s) => ({ key: s.name, name: s.name, color: s.color, kind: type, signColor: type === 'bar' }))} />
+  );
+}
 
-  const axis = { tick: { fill: th['--muted'], fontSize: 10 }, tickLine: false, axisLine: false } as const;
-  // Recharts only sees direct children, so these are passed as a keyed array, not a fragment.
-  const common = [
-      <CartesianGrid key="g" stroke={th['--border']} vertical={false} />,
-      <XAxis key="x" dataKey="t" tickFormatter={fmtX} minTickGap={40} {...axis} />,
-      <YAxis key="y" tickFormatter={fmtY} width={64} {...axis} domain={['auto', 'auto']} />,
-      <Tooltip
-        key="tt"
-        cursor={type === 'bar' ? { fill: th['--hover'] } : { stroke: th['--muted'], strokeDasharray: '3 3' }}
-        contentStyle={{ background: 'var(--bg)', border: '1px solid var(--border-strong)', borderRadius: 0, fontSize: 12, fontFamily: 'var(--font-mono)' }}
-        labelStyle={{ color: 'var(--muted)' }}
-        itemStyle={{ color: 'var(--fg)', padding: 0 }}
-        labelFormatter={(t) => fmtX(Number(t))}
-        formatter={(v: number, name: string) => [fmtY(v), series.length > 1 ? name : '']}
-        separator={series.length > 1 ? ': ' : ''}
-      />,
-      zero ? <ReferenceLine key="z" y={0} stroke={th['--muted']} strokeDasharray="3 3" /> : null,
-  ];
-  const anim = { isAnimationActive: true, animationDuration: 500, animationEasing: 'ease-out' as const };
+/* ---------------- Donut ---------------- */
 
+export function Donut({ data, height = 240, fmt, center, sub }: { data: { name: string; value: number; color?: string }[]; height?: number; fmt: (v: number) => string; center?: ReactNode; sub?: ReactNode }) {
+  const th = useTheme();
+  const total = data.reduce((s, d) => s + d.value, 0) || 1;
+  const rows = data.map((d, i) => ({ ...d, color: d.color ?? PALETTE[i % PALETTE.length] }));
+  return (
+    <div className="donut">
+      <div className="donut-c" style={{ height }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie data={rows} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="92%" paddingAngle={1} stroke={th['--card']} strokeWidth={2} {...anim} animationDuration={800}>
+              {rows.map((r) => <Cell key={r.name} fill={r.color} />)}
+            </Pie>
+            <Tooltip contentStyle={tipStyle} itemStyle={{ color: th['--fg'] }} formatter={(v: number, n: string) => [`${fmt(v)} · ${((v / total) * 100).toFixed(1)}%`, n]} />
+          </PieChart>
+        </ResponsiveContainer>
+        {center ? <div className="donut-mid"><b>{center}</b>{sub ? <small>{sub}</small> : null}</div> : null}
+      </div>
+      <ul className="donut-legend">
+        {rows.map((r) => (
+          <li key={r.name}><i style={{ background: r.color }} /><span>{r.name}</span><b className="num">{fmt(r.value)}</b><small className="num">{((r.value / total) * 100).toFixed(1)}%</small></li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/* ---------------- Category bars (vertical or horizontal) ---------------- */
+
+export function CatBars({ data, height = 260, fmt, horizontal = false, colorBy, series }: {
+  data: Record<string, string | number>[];
+  height?: number;
+  fmt: (v: number) => string;
+  horizontal?: boolean;
+  colorBy?: (row: Record<string, string | number>, i: number) => string;
+  series?: { key: string; name: string; color: string; stack?: string }[];
+}) {
+  const th = useTheme();
+  const tick = { fill: th['--muted'], fontSize: 10 };
+  const sers = series ?? [{ key: 'value', name: 'Value', color: PALETTE[0] }];
   return (
     <div className="chart" style={{ height }}>
       <ResponsiveContainer width="100%" height="100%">
-        {type === 'bar' ? (
-          <BarChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            {common}
-            {series.map((s) => (
-              <Bar key={s.name} dataKey={s.name} fill={s.color} maxBarSize={28} {...anim}>
-                {rows.map((r, i) => <Cell key={i} fill={(r[s.name] ?? 0) < 0 ? th['--down'] : s.color} />)}
-              </Bar>
-            ))}
-          </BarChart>
-        ) : type === 'area' ? (
-          <AreaChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <defs>
-              {series.map((s, i) => (
-                <linearGradient key={s.name} id={`fill${i}`} x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stopColor={s.color} stopOpacity={0.28} />
-                  <stop offset="100%" stopColor={s.color} stopOpacity={0} />
-                </linearGradient>
-              ))}
-            </defs>
-            {common}
-            {series.map((s, i) => (
-              <Area key={s.name} type="monotone" dataKey={s.name} stroke={s.color} strokeWidth={2} fill={`url(#fill${i})`} dot={false} activeDot={{ r: 3 }} connectNulls {...anim} />
-            ))}
-          </AreaChart>
-        ) : (
-          <LineChart data={rows} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            {common}
-            {series.map((s) => (
-              <Line key={s.name} type="monotone" dataKey={s.name} stroke={s.color} strokeWidth={2} dot={false} activeDot={{ r: 3 }} connectNulls {...anim} />
-            ))}
-          </LineChart>
-        )}
+        <BarChart data={data} layout={horizontal ? 'vertical' : 'horizontal'} margin={{ top: 6, right: 12, left: 0, bottom: 0 }} barCategoryGap="18%" stackOffset="sign">
+          <CartesianGrid stroke={th['--border']} horizontal={!horizontal} vertical={horizontal} />
+          {horizontal
+            ? [
+                <XAxis key="x" type="number" tickFormatter={fmt} tick={tick} tickLine={false} axisLine={false} />,
+                <YAxis key="y" type="category" dataKey="name" width={78} tick={{ ...tick, fill: th['--fg'] }} tickLine={false} axisLine={false} interval={0} />,
+              ]
+            : [
+                <XAxis key="x" dataKey="name" tick={tick} tickLine={false} axisLine={{ stroke: th['--border'] }} interval={0} angle={data.length > 12 ? -45 : 0} textAnchor={data.length > 12 ? 'end' : 'middle'} height={data.length > 12 ? 48 : 24} />,
+                <YAxis key="y" tickFormatter={fmt} width={64} tick={tick} tickLine={false} axisLine={false} />,
+              ]}
+          <Tooltip cursor={{ fill: th['--hover'] }} contentStyle={tipStyle} labelStyle={{ color: th['--muted'] }} formatter={(v: number, n: string) => [fmt(v), n]} />
+          {sers.map((s) => (
+            <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} stackId={s.stack} maxBarSize={44} {...anim}>
+              {!series && colorBy ? data.map((r, i) => <Cell key={i} fill={colorBy(r, i)} />) : null}
+            </Bar>
+          ))}
+          {sers.length > 1 ? <_L wrapperStyle={{ fontSize: 11 }} iconSize={10} iconType="square" /> : null}
+        </BarChart>
       </ResponsiveContainer>
     </div>
+  );
+}
+
+/* ---------------- Scatter (funding pressure map) ---------------- */
+
+export function Bubbles({ groups, height = 320, fmtX, fmtY, xLabel, yLabel }: {
+  groups: { name: string; color: string; points: { x: number; y: number; z: number; label: string }[] }[];
+  height?: number; fmtX: (v: number) => string; fmtY: (v: number) => string; xLabel: string; yLabel: string;
+}) {
+  const th = useTheme();
+  const tick = { fill: th['--muted'], fontSize: 10 };
+  return (
+    <div className="chart" style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ScatterChart margin={{ top: 10, right: 16, left: 0, bottom: 10 }}>
+          <CartesianGrid stroke={th['--border']} />
+          <XAxis type="number" dataKey="x" scale="log" domain={['auto', 'auto']} tickFormatter={fmtX} tick={tick} name={xLabel} allowDataOverflow />
+          <YAxis type="number" dataKey="y" tickFormatter={fmtY} tick={tick} width={60} name={yLabel} />
+          <ZAxis type="number" dataKey="z" range={[30, 900]} />
+          <ReferenceLine y={0} stroke={th['--muted']} strokeDasharray="3 3" />
+          <Tooltip cursor={{ strokeDasharray: '3 3' }} contentStyle={tipStyle}
+            content={({ payload }) => {
+              const p = payload?.[0]?.payload as { x: number; y: number; z: number; label: string } | undefined;
+              if (!p) return null;
+              return <div style={{ ...tipStyle, padding: '6px 8px' }}><b>{p.label}</b><br />{xLabel}: {fmtX(p.x)}<br />{yLabel}: {fmtY(p.y)}</div>;
+            }} />
+          {groups.map((g) => <Scatter key={g.name} name={g.name} data={g.points} fill={g.color} fillOpacity={0.75} {...anim} />)}
+          <_L wrapperStyle={{ fontSize: 11 }} iconSize={10} payload={groups.map((g) => ({ value: g.name, type: 'square' as const, color: g.color, id: g.name }))} />
+        </ScatterChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/* ---------------- Liquidation price map: longs vs shorts by price level ---------------- */
+
+export function LiqLevels({ rows, mark, height = 420, fmt, fmtPrice }: { rows: { price: number; long: number; short: number }[]; mark: number; height?: number; fmt: (v: number) => string; fmtPrice: (v: number) => string }) {
+  const th = useTheme();
+  const tick = { fill: th['--muted'], fontSize: 10 };
+  const data = rows.map((r) => ({ name: fmtPrice(r.price), price: r.price, long: r.long, short: r.short }));
+  let markName: string | undefined;
+  let best = Infinity;
+  for (const d of data) { const g = Math.abs(d.price - mark); if (g < best) { best = g; markName = d.name; } }
+  return (
+    <div className="chart" style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={data} layout="vertical" margin={{ top: 4, right: 16, left: 4, bottom: 0 }} barCategoryGap={1}>
+          <CartesianGrid stroke={th['--border']} horizontal={false} />
+          <XAxis type="number" tickFormatter={fmt} tick={tick} tickLine={false} axisLine={false} />
+          <YAxis type="category" dataKey="name" width={84} tick={tick} tickLine={false} axisLine={false} interval={Math.max(0, Math.floor(data.length / 18))} />
+          <Tooltip cursor={{ fill: th['--hover'] }} contentStyle={tipStyle} labelFormatter={(l) => `Liquidation price ≈ ${l}`} formatter={(v: number, n: string) => [fmt(v), n]} />
+          {markName ? <ReferenceLine y={markName} stroke="#ff7a00" strokeDasharray="4 3" label={{ value: `mark ${fmtPrice(mark)}`, fill: '#ff7a00', fontSize: 10, position: 'insideRight' }} /> : null}
+          <Bar dataKey="long" name="Longs liquidated (price falls)" stackId="x" fill={UP} {...anim} />
+          <Bar dataKey="short" name="Shorts liquidated (price rises)" stackId="x" fill={DOWN} {...anim} />
+          <_L wrapperStyle={{ fontSize: 11 }} iconSize={10} iconType="square" />
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/* ---------------- Order book depth ---------------- */
+
+export function Depth({ bids, asks, height = 240, fmtPrice }: { bids: [number, number][]; asks: [number, number][]; height?: number; fmtPrice: (v: number) => string }) {
+  const th = useTheme();
+  const data = useMemo(() => {
+    const b: { p: number; bid?: number; ask?: number }[] = [];
+    let c = 0;
+    for (const [p, s] of [...bids].sort((x, y) => y[0] - x[0])) { c += s; b.push({ p, bid: c }); }
+    const a: { p: number; bid?: number; ask?: number }[] = [];
+    c = 0;
+    for (const [p, s] of [...asks].sort((x, y) => x[0] - y[0])) { c += s; a.push({ p, ask: c }); }
+    return [...b.reverse(), ...a];
+  }, [bids, asks]);
+  if (!data.length) return <div className="empty" style={{ height }}>Waiting for the book…</div>;
+  const tick = { fill: th['--muted'], fontSize: 10 };
+  return (
+    <div className="chart" style={{ height }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+          <CartesianGrid stroke={th['--border']} vertical={false} />
+          <XAxis dataKey="p" type="number" domain={['dataMin', 'dataMax']} tickFormatter={fmtPrice} tick={tick} minTickGap={40} />
+          <YAxis tick={tick} width={50} tickLine={false} axisLine={false} />
+          <Tooltip contentStyle={tipStyle} labelFormatter={(p) => fmtPrice(Number(p))} formatter={(v: number, n: string) => [v.toLocaleString('en-US', { maximumFractionDigits: 4 }), n]} />
+          <Area type="stepAfter" dataKey="bid" name="Bids (cumulative size)" stroke={UP} fill={UP} fillOpacity={0.18} isAnimationActive={false} connectNulls={false} />
+          <Area type="stepBefore" dataKey="ask" name="Asks (cumulative size)" stroke={DOWN} fill={DOWN} fillOpacity={0.18} isAnimationActive={false} connectNulls={false} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/* ---------------- Sparkline & gauge (plain SVG, cheap for long tables) ---------------- */
+
+export function Spark({ values, w = 96, h = 28, color }: { values: number[]; w?: number; h?: number; color?: string }) {
+  if (values.length < 2) return <span className="muted">—</span>;
+  const min = Math.min(...values), max = Math.max(...values);
+  const span = max - min || 1;
+  const pts = values.map((v, i) => `${((i / (values.length - 1)) * w).toFixed(1)},${(h - 2 - ((v - min) / span) * (h - 4)).toFixed(1)}`);
+  const c = color ?? (values.at(-1)! >= values[0] ? UP : DOWN);
+  return (
+    <svg className="spark" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden>
+      <polygon points={`0,${h} ${pts.join(' ')} ${w},${h}`} fill={c} opacity={0.12} />
+      <polyline points={pts.join(' ')} fill="none" stroke={c} strokeWidth={1.5} />
+    </svg>
+  );
+}
+
+export function Gauge({ value, min = 0, max = 100, label, color }: { value: number; min?: number; max?: number; label: ReactNode; color?: string }) {
+  const k = Math.max(0, Math.min(1, (value - min) / (max - min)));
+  const a = Math.PI * (1 - k);
+  const r = 70, cx = 90, cy = 86;
+  const x = cx + r * Math.cos(a), y = cy - r * Math.sin(a);
+  const c = color ?? (k < 0.25 ? DOWN : k < 0.45 ? '#f59e0b' : k < 0.55 ? '#facc15' : UP);
+  return (
+    <svg viewBox="0 0 180 110" className="gauge" role="img">
+      <path d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${cx + r} ${cy}`} fill="none" stroke="var(--card-2)" strokeWidth={14} />
+      <path d={`M ${cx - r} ${cy} A ${r} ${r} 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)}`} fill="none" stroke={c} strokeWidth={14} className="gauge-arc" />
+      <text x={cx} y={cy - 8} textAnchor="middle" fontSize="28" fontWeight="800" fill={c} fontFamily="var(--font-mono)">{Math.round(value)}</text>
+      <text x={cx} y={cy + 14} textAnchor="middle" fontSize="11" fill="var(--muted)">{label}</text>
+    </svg>
   );
 }

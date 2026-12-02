@@ -13,7 +13,7 @@ export function Ticker() {
     <div className="ticker" aria-label="Market prices">
       <div className="ticker-track">
         {items.map((r, i) => (
-          <Link key={i} href={`/live/${r.symbol}`} tabIndex={i >= rows.length ? -1 : 0}>
+          <Link key={i} href={`/markets/${r.symbol}`} tabIndex={i >= rows.length ? -1 : 0}>
             <b>{r.symbol}</b>
             <span className="mono">{price(r.mark)}</span>
             <span className={`mono ${r.change24h >= 0 ? 'up' : 'down'}`}>{pct(r.change24h)}</span>

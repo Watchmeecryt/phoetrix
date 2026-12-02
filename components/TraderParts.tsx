@@ -1,12 +1,19 @@
 'use client';
 import { useState } from 'react';
-import { Chart } from './Chart';
+import { TSChart } from './Chart';
 import { Empty, Kpi, Pager, Panel, Seg, Tip, paginate } from './ui';
 import { dateTime, day, explorerTx, num, pct, price, signedUsd, usd } from '@/lib/fmt';
 
 export type Trader = {
   found: true;
   address: string;
+  resolution: string;
+  collateral: number;
+  subaccounts: number;
+  activeSubaccounts: number;
+  pnlParts: { t: number; realized: number; unrealized: number }[];
+  wallet: { headline: number; realized: number; unrealized: number; started: number | null; pct: number | null } | null;
+  pnlError: string | null;
   equity: number;
   upnl: number;
   exposure: number;
@@ -49,27 +56,76 @@ export function RiskCard({ t }: { t: Extract<Trader, { found: true }> }) {
   );
 }
 
-export function PnlPanel({ series, title = 'Profit and loss' }: { series: { name: string; color: string; points: { t: number; v: number }[] }[]; title?: string }) {
-  const [mode, setMode] = useState<'cum' | 'daily'>('cum');
-  const [range, setRange] = useState<'7' | '30' | 'all'>('30');
-  const shaped = series.map((s) => {
-    const pts = range === 'all' ? s.points : s.points.slice(-Number(range) - 1);
-    if (mode === 'cum') return { ...s, points: pts };
-    return { ...s, points: pts.slice(1).map((p, i) => ({ t: p.t, v: p.v - pts[i].v })) };
+export const RES = [
+  { v: '5m', l: '5m' },
+  { v: '15m', l: '15m' },
+  { v: '1h', l: '1h' },
+  { v: '4h', l: '4h' },
+  { v: '1d', l: '1d' },
+] as const;
+export type Res = (typeof RES)[number]['v'];
+const fmtRes = (res: string) => (t: number) =>
+  res === '1d' ? day(t) : new Date(t).toLocaleString('en-GB', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' });
+
+/** PnL over time for one or more traders: total, realised and open parts, cumulative or per bucket, with zoom. */
+export function PnlPanel({ traders, title = 'Profit and loss', res, onRes }: {
+  traders: { name: string; color: string; parts: { t: number; realized: number; unrealized: number }[] }[];
+  title?: string;
+  res: Res;
+  onRes: (r: Res) => void;
+}) {
+  const single = traders.length === 1;
+  const [view, setView] = useState<'total' | 'realized' | 'unrealized' | 'split'>(single ? 'split' : 'total');
+  const [mode, setMode] = useState<'cum' | 'bucket'>('cum');
+  const keyOf = (i: number, k: string) => `${k}${i}`;
+  const map = new Map<number, Record<string, number>>();
+  traders.forEach((tr, i) => {
+    let prev: { realized: number; unrealized: number } | null = null;
+    for (const p of tr.parts) {
+      const r = map.get(p.t) ?? { t: p.t };
+      const tot = p.realized + p.unrealized;
+      const val = (k: 'total' | 'realized' | 'unrealized') => {
+        const cur = k === 'total' ? tot : p[k];
+        if (mode === 'cum') return cur;
+        if (!prev) return 0;
+        const pv = k === 'total' ? prev.realized + prev.unrealized : prev[k];
+        return cur - pv;
+      };
+      r[keyOf(i, 'total')] = val('total');
+      r[keyOf(i, 'realized')] = val('realized');
+      r[keyOf(i, 'unrealized')] = val('unrealized');
+      map.set(p.t, r);
+      prev = p;
+    }
+  });
+  const data = [...map.values()].sort((a, b) => a.t - b.t);
+  const kind = mode === 'bucket' ? ('bar' as const) : ('line' as const);
+  const series = traders.flatMap((tr, i) => {
+    if (view === 'split')
+      return [
+        { key: keyOf(i, 'total'), name: `${single ? 'Total' : tr.name + ' total'}`, color: tr.color, kind: single && mode === 'cum' ? ('area' as const) : kind },
+        { key: keyOf(i, 'realized'), name: `${single ? '' : tr.name + ' '}Realised`, color: single ? '#60a5fa' : tr.color, kind: 'line' as const, dashed: !single },
+        { key: keyOf(i, 'unrealized'), name: `${single ? '' : tr.name + ' '}Open`, color: single ? '#a78bfa' : tr.color, kind: 'line' as const, dashed: true },
+      ];
+    return [{ key: keyOf(i, view), name: tr.name, color: tr.color, kind: single && mode === 'cum' ? ('area' as const) : kind, signColor: single }];
   });
   return (
     <Panel
       title={title}
-      tip="Total profit including open positions, from Phoenix's daily PnL history. Daily shows the change from one day to the next."
-      right={
+      expandable
+      tip="From Phoenix's PnL history: realised is profit already booked, open is profit on positions still open, total is both. Per bucket shows the change in each period. Drag the bar under the chart to zoom."
+      toolbar={
         <>
-          <Seg label="View" value={mode} onChange={setMode} options={[{ v: 'cum', l: 'Cumulative' }, { v: 'daily', l: 'Daily' }]} />
-          <Seg label="Range" value={range} onChange={setRange} options={[{ v: '7', l: '7D' }, { v: '30', l: '30D' }, { v: 'all', l: 'All' }]} />
+          <Seg label="Series" value={view} onChange={setView} options={[{ v: 'total', l: 'Total' }, { v: 'realized', l: 'Realised' }, { v: 'unrealized', l: 'Open' }, { v: 'split', l: 'All parts' }]} />
+          <Seg label="Mode" value={mode} onChange={setMode} options={[{ v: 'cum', l: 'Cumulative' }, { v: 'bucket', l: 'Per bucket' }]} />
+          <span className="sp" />
+          <span className="muted" style={{ fontSize: 12 }}>PnL bucket</span>
+          <Seg label="PnL bucket" value={res} onChange={onRes} options={RES.map((r) => ({ v: r.v, l: r.l }))} />
         </>
       }
       pad
     >
-      <Chart key={mode + range} series={shaped} type={mode === 'daily' && series.length === 1 ? 'bar' : series.length === 1 ? 'area' : 'line'} zero height={240} fmtY={(v) => usd(v)} fmtX={day} />
+      <TSChart key={view + mode + res} data={data} series={series} zero height={320} fmtY={(v) => usd(v)} fmtX={fmtRes(res)} brush legend />
     </Panel>
   );
 }

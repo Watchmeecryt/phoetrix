@@ -7,6 +7,8 @@ export function useApi<T>(url: string | null, opts: { initial?: T; every?: numbe
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(!opts.initial && !!url);
   const first = useRef(true);
+  const [tick, setTick] = useState(0);
+  const [updatedAt, setUpdatedAt] = useState<number | null>(opts.initial ? Date.now() : null);
   useEffect(() => {
     if (!url) return;
     let alive = true;
@@ -21,6 +23,7 @@ export function useApi<T>(url: string | null, opts: { initial?: T; every?: numbe
           else {
             setData(j);
             setError(null);
+            setUpdatedAt(Date.now());
           }
         } catch {
           if (alive) setError('Could not reach the server.');
@@ -31,7 +34,7 @@ export function useApi<T>(url: string | null, opts: { initial?: T; every?: numbe
       }
       if (alive && opts.every) timer = setTimeout(run, opts.every);
     };
-    if (opts.initial && first.current) {
+    if (opts.initial && first.current && tick === 0) {
       first.current = false;
       if (opts.every) timer = setTimeout(run, opts.every);
     } else {
@@ -43,6 +46,6 @@ export function useApi<T>(url: string | null, opts: { initial?: T; every?: numbe
       if (timer) clearTimeout(timer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [url, opts.every]);
-  return { data, error, loading };
+  }, [url, opts.every, tick]);
+  return { data, error, loading, updatedAt, reload: () => { first.current = true; setTick((x) => x + 1); } };
 }

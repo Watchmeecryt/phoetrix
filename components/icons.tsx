@@ -15,3 +15,12 @@ export const IWallet = (p: P) => (<svg {...base} {...p}><path d="M3 7h18v13H3zM3
 export const IExt = (p: P) => (<svg {...base} {...p}><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" /></svg>);
 export const ISearch = (p: P) => (<svg {...base} {...p}><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4" /></svg>);
 export const IShield = (p: P) => (<svg {...base} {...p}><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z" /><path d="M12 8v5M12 16v.5" /></svg>);
+export const IGlobe = (p: P) => (<svg {...base} {...p}><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" /></svg>);
+export const IFees = (p: P) => (<svg {...base} {...p}><path d="M4 7h16v12H4zM4 11h16M8 15h3" /><path d="M7 7V5h10v2" /></svg>);
+export const IDrop = (p: P) => (<svg {...base} {...p}><path d="M12 3 6 11a6.5 6.5 0 1 0 12 0z" /><path d="M9 14l6-3" /></svg>);
+export const ILayers = (p: P) => (<svg {...base} {...p}><path d="m12 3 9 5-9 5-9-5zM3 13l9 5 9-5" /></svg>);
+export const IBuilding = (p: P) => (<svg {...base} {...p}><path d="M4 21V5l8-2v18M12 9h8v12M7 8h2M7 12h2M7 16h2M15 13h2M15 17h2M2 21h20" /></svg>);
+export const ICollapse = (p: P) => (<svg {...base} {...p}><path d="M4 4v16M9 4h11v16H9zM15 9l-3 3 3 3" /></svg>);
+export const IExpand = (p: P) => (<svg {...base} {...p}><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>);
+export const IOverview = (p: P) => (<svg {...base} {...p}><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z" /></svg>);
+export const IRefresh = (p: P) => (<svg {...base} {...p}><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg>);

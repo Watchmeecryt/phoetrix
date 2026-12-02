@@ -13,8 +13,23 @@ type CatalogMarket = {
   takerFee: number;
   makerFee: number;
   leverageTiers?: { maxLeverage: number }[];
-  metadata?: { name?: string; assetClass?: string; logoUri?: string | null };
+  metadata?: { name?: string; assetClass?: string; logoUri?: string | null; classifications?: string[] };
+  openInterestCapBaseLots?: string;
+  fundingIntervalSeconds?: number;
+  statsSnapshot?: { fundingStartIntervalTimestamp?: string };
 };
+
+const SECTOR: Record<string, string> = { l1: 'L1', defi: 'DeFi', meme: 'Meme', fx: 'FX', etf: 'ETF', solana: 'Solana' };
+export function sectorOf(c: CatalogMarket) {
+  const cls = (c.metadata?.classifications ?? []).filter((x) => x !== 'featured');
+  const ac = c.metadata?.assetClass;
+  if (cls.includes('fx')) return 'FX';
+  if (cls.includes('etf')) return 'ETF';
+  if (ac === 'equities') return 'Stocks';
+  if (ac === 'commodities') return 'Commodities';
+  for (const k of ['l1', 'defi', 'meme', 'solana']) if (cls.includes(k)) return SECTOR[k];
+  return 'Crypto';
+}
 
 export async function getCatalog(): Promise<CatalogMarket[]> {
   return cached('catalog', 5 * 60_000, () => phoenixGet<CatalogMarket[]>('/v1/view/exchange/markets'));
@@ -64,6 +79,11 @@ export async function getMarkets(): Promise<MarketRow[]> {
     const s = stats.get(c.symbol);
     const mark = s?.markPrice ?? 0;
     const prev = s?.prevDayMarkPrice ?? 0;
+    const capBase = c.openInterestCapBaseLots ? Number(c.openInterestCapBaseLots) / 10 ** (c.baseLotsDecimals ?? 0) : 0;
+    const iv = c.fundingIntervalSeconds ?? 3600;
+    const start = Number(c.statsSnapshot?.fundingStartIntervalTimestamp ?? 0) * 1000;
+    let next: number | null = null;
+    if (start > 0) { next = start + iv * 1000; while (next < Date.now()) next += iv * 1000; }
     rows.push({
       symbol: c.symbol,
       name: c.metadata?.name || c.symbol,
@@ -83,6 +103,11 @@ export async function getMarkets(): Promise<MarketRow[]> {
       maxLeverage: c.leverageTiers?.[0]?.maxLeverage ?? 0,
       takerFee: c.takerFee,
       makerFee: c.makerFee,
+      sector: sectorOf(c),
+      oiCapUsd: capBase > 0 ? capBase * mark : null,
+      util: capBase > 0 ? ((s?.openInterest ?? 0) / capBase) * 100 : null,
+      nextFunding: next,
+      spark: vol.closes.get(c.symbol) ?? [],
     });
   }
   rows.sort((a, b) => b.volume24h - a.volume24h);
@@ -98,7 +123,7 @@ export async function getStatus() {
 /* ---------------- Volume history job (server-side, rate-limit friendly) ---------------- */
 
 const TRACK_START = Date.UTC(2025, 10, 19); // 19 Nov 2025, Phoenix perps launch window
-type VolState = VolumeSeries & { running: boolean; perSymbolDaily: Map<string, Map<number, number>>; perSymbolHourly: Map<string, Map<number, number>> };
+type VolState = VolumeSeries & { running: boolean; perSymbolDaily: Map<string, Map<number, number>>; perSymbolHourly: Map<string, Map<number, number>>; closes: Map<string, number[]> };
 const gv = globalThis as unknown as { __esVol?: VolState };
 const vol: VolState = (gv.__esVol ??= {
   ready: false,
@@ -113,7 +138,9 @@ const vol: VolState = (gv.__esVol ??= {
   perSymbolDaily: new Map(),
   perSymbolHourly: new Map(),
   hourly: [],
+  closes: new Map(),
 });
+vol.closes ??= new Map();
 
 function rebuildVolume() {
   const byDay = new Map<number, number>();
@@ -153,10 +180,10 @@ async function runVolumeJob() {
         const days = new Map<number, number>();
         for (const c of candles) days.set(c.time, Number(c.volumeQuote ?? 0));
         vol.perSymbolDaily.set(m.symbol, days);
-        await new Promise((r) => setTimeout(r, 1100));
-        const hc = await phoenixBg<{ time: number; volumeQuote?: number }[]>(`/v1/candles/${encodeURIComponent(m.symbol)}?timeframe=1h&limit=26`);
+        const hc = await phoenixBg<{ time: number; volumeQuote?: number; close?: number; markClose?: number }[]>(`/v1/candles/${encodeURIComponent(m.symbol)}?timeframe=1h&limit=26`);
         const hours = new Map<number, number>();
         for (const c of hc) hours.set(c.time, Number(c.volumeQuote ?? 0));
+        vol.closes.set(m.symbol, [...hc].sort((a, b) => a.time - b.time).map((c) => Number(c.markClose ?? c.close ?? 0)).filter((x) => x > 0));
         vol.perSymbolHourly.set(m.symbol, hours);
         loaded++;
         vol.marketsLoaded = Math.max(vol.marketsLoaded, loaded);
@@ -164,7 +191,6 @@ async function runVolumeJob() {
       } catch {
         /* skip a market on error; next run retries */
       }
-      await new Promise((r) => setTimeout(r, 1100));
     }
     rebuildVolume();
     vol.ready = true;
@@ -183,8 +209,14 @@ export function startVolumeJob() {
 
 export function getVolume(): VolumeSeries {
   startVolumeJob();
-  const { perSymbolDaily: _p, perSymbolHourly: _h, running: _r, ...rest } = vol;
+  const { perSymbolDaily: _p, perSymbolHourly: _h, running: _r, closes: _c, ...rest } = vol;
   return rest;
+}
+
+/** Per-market daily volume (ms → USD) and hourly closes, for breakdown charts and volatility maths. */
+export function getVolumeInternals() {
+  startVolumeJob();
+  return { daily: vol.perSymbolDaily, closes: vol.closes, ready: vol.ready, loaded: vol.marketsLoaded };
 }
 
 /* ---------------- Pulse (first page) ---------------- */
@@ -233,10 +265,10 @@ export async function getFundingHistory(symbol: string) {
 
 export async function getCandles(symbol: string, timeframe: '1h' | '15m' | '1d' = '1h', limit = 168) {
   return cached(`candles:${symbol}:${timeframe}:${limit}`, 60_000, async () => {
-    const r = await phoenixGet<{ time: number; open: number; high: number; low: number; close: number; volumeQuote?: number }[]>(
+    const r = await phoenixGet<{ time: number; open: number; high: number; low: number; close: number; volumeQuote?: number; markClose?: number; tradeCount?: number }[]>(
       `/v1/candles/${encodeURIComponent(symbol)}?timeframe=${timeframe}&limit=${limit}`,
     );
-    return r.map((c) => ({ t: c.time, o: c.open, h: c.high, l: c.low, c: c.close, v: Number(c.volumeQuote ?? 0) }));
+    return r.map((c) => ({ t: c.time, o: c.open, h: c.high, l: c.low, c: c.close, v: Number(c.volumeQuote ?? 0), m: Number(c.markClose ?? c.close), n: Number(c.tradeCount ?? 0) }));
   });
 }
 
@@ -330,15 +362,17 @@ export function warmLeaders() {
 
 /* ---------------- Traders ---------------- */
 
-export async function getTrader(address: string) {
-  return cached(`trader:${address}`, 15_000, async () => {
+const PNL_LIMIT: Record<string, number> = { '5m': 288, '15m': 288, '1h': 168, '4h': 180, '1d': 365 };
+export async function getTrader(address: string, resolution = '1d') {
+  const res = PNL_LIMIT[resolution] ? resolution : '1d';
+  return cached(`trader:${address}:${res}`, 15_000, async () => {
     const safe = <T,>(p: Promise<T>) => p.catch(() => null);
     const [state, pnl, trades, funding, liqs, totals, closed, catalog, markets, leader] = await Promise.all([
       phoenixGet<StateResp>(`/v1/trader/state/${address}`).catch((e) => {
         if ((e as { status?: number }).status === 404) return null;
         throw e;
       }),
-      safe(phoenixGet<{ timestamp: number; cumulativePnl: number; unrealizedPnl: number }[]>(`/v1/users/${address}/pnl?resolution=1d&limit=120`)),
+      safe(phoenixGet<{ timestamp: number; cumulativePnl: number; unrealizedPnl: number }[]>(`/v1/users/${address}/pnl?resolution=${res}&limit=${PNL_LIMIT[res]}`)),
       safe(phoenixGet<{ data: Record<string, string | number | null>[] }>(`/v1/users/${address}/trades_v2?traderPdaIndex=0&limit=60`)),
       safe(phoenixGet<{ events: Record<string, string>[] }>(`/v1/trader/${address}/funding-history?limit=60`)),
       safe(phoenixGet<{ data: Record<string, unknown>[] }>(`/v1/users/${address}/liquidation-history?limit=50`)),
@@ -382,10 +416,23 @@ export async function getTrader(address: string) {
       nearest: positions.reduce<number | null>((a, p) => (p.distance == null ? a : a == null ? p.distance : Math.min(a, p.distance)), null),
     };
     const pnlSeries = (pnl ?? []).map((p) => ({ t: p.timestamp * 1000, v: Number(p.cumulativePnl) + Number(p.unrealizedPnl) }));
+    const pnlParts = (pnl ?? []).map((p) => ({ t: p.timestamp * 1000, realized: Number(p.cumulativePnl), unrealized: Number(p.unrealizedPnl) }));
+    const lastPnl = pnlParts.at(-1);
+    const headline = lastPnl ? lastPnl.realized + lastPnl.unrealized : null;
+    const started = headline != null && equity > 0 ? equity - headline : null;
+    const subs = state.snapshot?.subaccounts ?? [];
+    const collateral = subs.reduce((s, x) => s + Number((x as { collateral?: string }).collateral ?? 0) / 1e6, 0);
     return {
       found: true as const,
       address,
+      resolution: res,
       equity,
+      collateral,
+      subaccounts: subs.length,
+      activeSubaccounts: subs.filter((x) => (x.positions ?? []).length > 0).length,
+      pnlParts,
+      wallet: lastPnl ? { headline: headline!, realized: lastPnl.realized, unrealized: lastPnl.unrealized, started, pct: started && started > 0 ? (headline! / started) * 100 : null } : null,
+      pnlError: pnl == null ? 'Phoenix did not return profit history for this wallet.' : null,
       upnl,
       exposure: positions.reduce((s, p) => s + p.notional, 0),
       risk,

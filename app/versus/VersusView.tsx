@@ -2,28 +2,125 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { PnlPanel, tierLabel, type Trader } from '@/components/TraderParts';
-import { Empty, Panel, Skeleton, Tip } from '@/components/ui';
+import { CatBars, Gauge } from '@/components/Chart';
+import { IRefresh } from '@/components/icons';
+import { PnlPanel, tierLabel, type Res, type Trader } from '@/components/TraderParts';
+import { Empty, Pager, Panel, Seg, Skeleton, Switch, Tip, paginate } from '@/components/ui';
 import { useApi } from '@/components/useApi';
 import { useWallet } from '@/components/Wallet';
-import { pct, short, signedUsd, usd } from '@/lib/fmt';
+import { dateTime, explorerTx, num, pct, price, short, signedUsd, usd } from '@/lib/fmt';
 
 type T = Extract<Trader, { found: true }>;
-type Row = { label: string; tip: string; get: (t: T) => number | null; fmt: (v: number) => string; better: 'high' | 'low' | null };
+const CA = '#ff7a00';
+const CB = '#60a5fa';
+type Row = { label: string; tip: string; get: (t: T) => number | null; fmt: (v: number) => string; better: 'high' | 'low' | null; group: string };
+const sum = (a: number[]) => a.reduce((s, x) => s + x, 0);
 const ROWS: Row[] = [
-  { label: 'Account value', tip: 'Collateral plus open profit or loss.', get: (t) => t.equity, fmt: (v) => usd(v), better: 'high' },
-  { label: 'Profit · 24h', tip: 'From the Phoenix leaderboard.', get: (t) => t.leader?.pnl['1d'] ?? null, fmt: signedUsd, better: 'high' },
-  { label: 'Profit · 7d', tip: 'From the Phoenix leaderboard.', get: (t) => t.leader?.pnl['7d'] ?? null, fmt: signedUsd, better: 'high' },
-  { label: 'Profit · 30d', tip: 'From the Phoenix leaderboard.', get: (t) => t.leader?.pnl['30d'] ?? null, fmt: signedUsd, better: 'high' },
-  { label: 'Profit · all time', tip: 'From the Phoenix leaderboard.', get: (t) => t.leader?.pnl.all ?? null, fmt: signedUsd, better: 'high' },
-  { label: 'Return · 7d', tip: 'Profit over 7 days divided by the account’s capital.', get: (t) => (t.leader ? t.leader.roi['7d'] * 100 : null), fmt: (v) => pct(v, 1), better: 'high' },
-  { label: 'Volume · 7d', tip: 'Value traded over 7 days.', get: (t) => t.leader?.vol['7d'] ?? null, fmt: (v) => usd(v), better: 'high' },
-  { label: 'Open profit', tip: 'Unrealised profit or loss right now.', get: (t) => t.upnl, fmt: signedUsd, better: 'high' },
-  { label: 'Position value', tip: 'Total value of open positions.', get: (t) => t.exposure, fmt: (v) => usd(v), better: null },
-  { label: 'Leverage', tip: 'Position value divided by collateral. Lower is safer.', get: (t) => t.risk.leverage, fmt: (v) => `${v.toFixed(2)}×`, better: 'low' },
-  { label: 'Buffer used', tip: 'Maintenance margin as a share of collateral. Lower is safer.', get: (t) => t.risk.bufferUsed, fmt: (v) => pct(v, 1, false), better: 'low' },
-  { label: 'Room to liquidation', tip: 'Price move left on the riskiest position. Higher is safer.', get: (t) => t.risk.nearest, fmt: (v) => pct(v, 1, false), better: 'high' },
+  { group: 'Account', label: 'Account value', tip: 'Collateral plus open profit or loss.', get: (t) => t.equity, fmt: (v) => usd(v), better: 'high' },
+  { group: 'Account', label: 'Collateral', tip: 'Cash deposited as margin across subaccounts.', get: (t) => t.collateral, fmt: (v) => usd(v), better: 'high' },
+  { group: 'Account', label: 'Net deposits', tip: 'Total deposited minus total withdrawn.', get: (t) => (t.deposited != null ? t.deposited - (t.withdrawn ?? 0) : null), fmt: (v) => usd(v), better: null },
+  { group: 'Account', label: 'Subaccounts', tip: 'Phoenix subaccounts (cross plus isolated) on this wallet.', get: (t) => t.subaccounts, fmt: (v) => num(v, 0), better: null },
+  { group: 'Profit', label: 'Wallet PnL', tip: 'Realised cumulative PnL plus open PnL, from Phoenix’s PnL history.', get: (t) => t.wallet?.headline ?? null, fmt: signedUsd, better: 'high' },
+  { group: 'Profit', label: 'Return on start', tip: 'Wallet PnL as a share of the equity it started with (equity minus PnL).', get: (t) => t.wallet?.pct ?? null, fmt: (v) => pct(v, 1), better: 'high' },
+  { group: 'Profit', label: 'Profit · 24h', tip: 'From the Phoenix leaderboard.', get: (t) => t.leader?.pnl['1d'] ?? null, fmt: signedUsd, better: 'high' },
+  { group: 'Profit', label: 'Profit · 7d', tip: 'From the Phoenix leaderboard.', get: (t) => t.leader?.pnl['7d'] ?? null, fmt: signedUsd, better: 'high' },
+  { group: 'Profit', label: 'Profit · 30d', tip: 'From the Phoenix leaderboard.', get: (t) => t.leader?.pnl['30d'] ?? null, fmt: signedUsd, better: 'high' },
+  { group: 'Profit', label: 'Profit · all time', tip: 'From the Phoenix leaderboard.', get: (t) => t.leader?.pnl.all ?? null, fmt: signedUsd, better: 'high' },
+  { group: 'Profit', label: 'Return · 7d', tip: 'Profit over 7 days divided by the account’s capital.', get: (t) => (t.leader ? t.leader.roi['7d'] * 100 : null), fmt: (v) => pct(v, 1), better: 'high' },
+  { group: 'Profit', label: 'Return · 30d', tip: 'Profit over 30 days divided by the account’s capital.', get: (t) => (t.leader ? t.leader.roi['30d'] * 100 : null), fmt: (v) => pct(v, 1), better: 'high' },
+  { group: 'Activity', label: 'Volume · 7d', tip: 'Value traded over 7 days.', get: (t) => t.leader?.vol['7d'] ?? null, fmt: (v) => usd(v), better: 'high' },
+  { group: 'Activity', label: 'Volume · all time', tip: 'Value traded since the account opened.', get: (t) => t.leader?.vol.all ?? null, fmt: (v) => usd(v), better: 'high' },
+  { group: 'Activity', label: 'Win rate · closed', tip: 'Share of recently closed positions that ended in profit.', get: (t) => (t.history.length ? (t.history.filter((h) => h.net > 0).length / t.history.length) * 100 : null), fmt: (v) => pct(v, 0, false), better: 'high' },
+  { group: 'Activity', label: 'Fees paid · recent', tip: 'Trading fees across the recent fills Phoenix returns.', get: (t) => sum(t.trades.map((x) => x.fee)), fmt: (v) => usd(v), better: 'low' },
+  { group: 'Activity', label: 'Funding net · recent', tip: 'Funding received minus paid across recent payments.', get: (t) => sum(t.funding.map((f) => f.amount)), fmt: signedUsd, better: 'high' },
+  { group: 'Risk', label: 'Open profit', tip: 'Unrealised profit or loss right now.', get: (t) => t.upnl, fmt: signedUsd, better: 'high' },
+  { group: 'Risk', label: 'Position value', tip: 'Total value of open positions.', get: (t) => t.exposure, fmt: (v) => usd(v), better: null },
+  { group: 'Risk', label: 'Open positions', tip: 'Number of open positions.', get: (t) => t.positions.length, fmt: (v) => num(v, 0), better: null },
+  { group: 'Risk', label: 'Leverage', tip: 'Position value divided by account value. Lower is safer.', get: (t) => t.risk.leverage, fmt: (v) => `${v.toFixed(2)}×`, better: 'low' },
+  { group: 'Risk', label: 'Buffer used', tip: 'Maintenance margin as a share of account value. Lower is safer.', get: (t) => t.risk.bufferUsed, fmt: (v) => pct(v, 1, false), better: 'low' },
+  { group: 'Risk', label: 'Room to liquidation', tip: 'Price move left on the riskiest position. Higher is safer.', get: (t) => t.risk.nearest, fmt: (v) => pct(v, 1, false), better: 'high' },
+  { group: 'Risk', label: 'Liquidations on record', tip: 'Times Phoenix liquidated this wallet. Fewer is better.', get: (t) => t.liquidations.length, fmt: (v) => num(v, 0), better: 'low' },
 ];
+
+function Banner({ t, color, label }: { t: T; color: string; label: string }) {
+  const w = t.wallet;
+  return (
+    <div className="panel-b" style={{ borderTop: `3px solid ${color}` }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <span className="badge" style={{ color, borderColor: color }}>{label}</span>
+        <Link href={`/trader/${t.address}`} className="mono" style={{ fontWeight: 700, color }}>{short(t.address, 8, 8)}</Link>
+        <span className="sp" style={{ flex: 1 }} />
+        <span className={`badge ${tierLabel(t.risk.tier).tone === 'up' ? 'live' : 'warn'}`}>{tierLabel(t.risk.tier).label}</span>
+        {t.leader ? <span className="badge">rank #{t.leader.rank.toLocaleString()}</span> : null}
+      </div>
+      <div className="muted" style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.08em', marginTop: 12 }}>Wallet PnL<Tip text="Realised cumulative PnL plus open PnL from Phoenix's PnL history. The % compares it with the equity the wallet started with." /></div>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 10, flexWrap: 'wrap' }}>
+        <span className={`num ${w && w.headline >= 0 ? 'up' : 'down'}`} style={{ fontSize: 30, fontWeight: 800 }}>{w ? signedUsd(w.headline) : '—'}</span>
+        {w?.pct != null ? <span className={`num ${w.pct >= 0 ? 'up' : 'down'}`}>{pct(w.pct, 1)} vs start</span> : null}
+      </div>
+      <div className="muted" style={{ fontSize: 12 }}>{w ? <>realised <b className={w.realized >= 0 ? 'up' : 'down'}>{signedUsd(w.realized)}</b> · open <b className={w.unrealized >= 0 ? 'up' : 'down'}>{signedUsd(w.unrealized)}</b></> : t.pnlError ?? 'No PnL history.'}</div>
+      <div className="stat-pair" style={{ marginTop: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))' }}>
+        <div><div className="l">Portfolio</div><div className="v" style={{ fontSize: 14 }}>{t.subaccounts} subaccount{t.subaccounts === 1 ? '' : 's'}</div><div className="muted" style={{ fontSize: 11 }}>{t.activeSubaccounts} with positions · cross book</div></div>
+        <div><div className="l">Equity</div><div className="v">{usd(t.equity)}</div><div className="muted" style={{ fontSize: 11 }}>{w?.started != null ? `started ${usd(w.started)}` : ' '}</div></div>
+        <div><div className="l">Collateral</div><div className="v">{usd(t.collateral)}</div></div>
+        <div><div className="l">Unrealised</div><div className={`v ${t.upnl >= 0 ? 'up' : 'down'}`}>{signedUsd(t.upnl)}</div></div>
+        <div><div className="l">Notional</div><div className="v">{usd(t.exposure)}</div><div className="muted" style={{ fontSize: 11 }}>{t.risk.leverage != null ? `${t.risk.leverage.toFixed(2)}× leverage` : ' '}</div></div>
+        <div><div className="l">Deposited / withdrawn</div><div className="v" style={{ fontSize: 14 }}>{usd(t.deposited)} / {usd(t.withdrawn)}</div></div>
+      </div>
+    </div>
+  );
+}
+
+function Lists({ t, color }: { t: T; color: string }) {
+  const [tab, setTab] = useState<'pos' | 'fills' | 'funding' | 'closed'>('pos');
+  const [page, setPage] = useState(1);
+  const lists = { pos: t.positions, fills: t.trades, funding: t.funding, closed: t.history } as const;
+  const pg = paginate<unknown>(lists[tab] as unknown[], page, 8);
+  return (
+    <section className="panel" style={{ borderTop: `3px solid ${color}` }}>
+      <div className="panel-h">
+        <h2 className="mono" style={{ color }}>{short(t.address, 6, 6)}</h2>
+        <span className="sp" />
+        <Seg label="List" value={tab} onChange={(v) => { setTab(v); setPage(1); }} options={[{ v: 'pos', l: `Open (${t.positions.length})` }, { v: 'fills', l: 'Fills' }, { v: 'funding', l: 'Funding' }, { v: 'closed', l: 'Closed' }]} />
+      </div>
+      <div className="tbl-wrap fade" key={tab + page}>
+        <table className="tbl">
+          {tab === 'pos' ? (
+            <>
+              <thead><tr><th>Market</th><th>Side</th><th className="r">Size</th><th className="r">Notional</th><th className="r">uPnL</th><th className="r hide-sm">Room</th></tr></thead>
+              <tbody>{(pg.rows as T['positions']).map((p) => (
+                <tr key={p.symbol + p.sub}><td className="sym"><Link href={`/markets/${p.symbol}`}>{p.symbol}</Link></td><td><span className={`tag ${p.side === 'long' ? 'up' : 'down'}`}>{p.side}</span></td><td className="r num">{num(p.size, 4)}</td><td className="r num">{usd(p.notional)}</td><td className={`r num ${p.upnl >= 0 ? 'up' : 'down'}`}>{signedUsd(p.upnl)}</td><td className="r num hide-sm">{p.distance != null ? pct(p.distance, 1, false) : '—'}</td></tr>
+              ))}</tbody>
+            </>
+          ) : tab === 'fills' ? (
+            <>
+              <thead><tr><th>Time</th><th>Market</th><th>Side</th><th className="r">Price</th><th className="r">Realised</th></tr></thead>
+              <tbody>{(pg.rows as T['trades']).map((x, i) => (
+                <tr key={x.sig + i}><td className="num muted"><a href={explorerTx(x.sig)} target="_blank" rel="noreferrer">{dateTime(x.time)}</a></td><td className="sym">{x.symbol}</td><td><span className={`tag ${x.side === 'buy' ? 'up' : 'down'}`}>{x.side}</span></td><td className="r num">{price(x.price)}</td><td className={`r num ${x.pnl > 0 ? 'up' : x.pnl < 0 ? 'down' : 'muted'}`}>{x.pnl ? signedUsd(x.pnl) : '—'}</td></tr>
+              ))}</tbody>
+            </>
+          ) : tab === 'funding' ? (
+            <>
+              <thead><tr><th>Time</th><th>Market</th><th className="r">Payment</th></tr></thead>
+              <tbody>{(pg.rows as T['funding']).map((f, i) => (
+                <tr key={f.time + i}><td className="num muted">{dateTime(f.time)}</td><td className="sym">{f.symbol}</td><td className={`r num ${f.amount >= 0 ? 'up' : 'down'}`}>{signedUsd(f.amount)}</td></tr>
+              ))}</tbody>
+            </>
+          ) : (
+            <>
+              <thead><tr><th>Closed</th><th>Market</th><th>Side</th><th className="r">Net</th></tr></thead>
+              <tbody>{(pg.rows as T['history']).map((h, i) => (
+                <tr key={h.closedAt + i}><td className="num muted">{h.closedAt ? dateTime(h.closedAt) : '—'}</td><td className="sym">{h.symbol}</td><td><span className={`tag ${h.side === 'long' ? 'up' : 'down'}`}>{h.side}</span></td><td className={`r num ${h.net >= 0 ? 'up' : 'down'}`}>{signedUsd(h.net)}</td></tr>
+              ))}</tbody>
+            </>
+          )}
+        </table>
+        {!pg.total ? <Empty>{tab === 'pos' ? 'No open positions.' : 'Nothing on record.'}</Empty> : null}
+      </div>
+      <Pager page={pg.page} pages={pg.pages} total={pg.total} onPage={setPage} />
+    </section>
+  );
+}
 
 export function VersusView() {
   const sp = useSearchParams();
@@ -34,25 +131,37 @@ export function VersusView() {
   const [ia, setIa] = useState(a);
   const [ib, setIb] = useState(b);
   const [err, setErr] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [auto, setAuto] = useState(true);
+  const [res, setRes] = useState<Res>('1d');
+  const [group, setGroup] = useState<'all' | 'Account' | 'Profit' | 'Activity' | 'Risk'>('all');
   useEffect(() => { setIa(a); setIb(b); }, [a, b]);
-  const A = useApi<Trader>(a ? `/api/trader/${a}` : null, { every: 30000 });
-  const B = useApi<Trader>(b ? `/api/trader/${b}` : null, { every: 30000 });
+  const every = auto ? 30000 : undefined;
+  const A = useApi<Trader>(a ? `/api/trader/${a}?res=${res}` : null, { every });
+  const B = useApi<Trader>(b ? `/api/trader/${b}?res=${res}` : null, { every });
+  const updating = (a && A.loading) || (b && B.loading);
+  const updated = Math.max(A.updatedAt ?? 0, B.updatedAt ?? 0);
 
   async function resolve(v: string) {
-    if (!v.trim()) return '';
     const r = await fetch(`/api/resolve?q=${encodeURIComponent(v.trim())}`);
     const j = await r.json();
-    if (!r.ok) throw new Error(j.error);
+    if (!r.ok) throw new Error(j.error || `Could not find ${v}.`);
     return j.address as string;
   }
-  async function go(e: React.FormEvent) {
-    e.preventDefault();
+  async function go(e?: React.FormEvent) {
+    e?.preventDefault();
     setErr(null);
+    if (!ia.trim() || !ib.trim()) return setErr('Enter both wallets to compare.');
+    if (ia.trim() === ib.trim()) return setErr('Pick two different wallets.');
+    setBusy(true);
     try {
       const [x, y] = await Promise.all([resolve(ia), resolve(ib)]);
+      if (x === y) throw new Error('Both entries point to the same wallet.');
       router.push(`/versus?a=${x}&b=${y}`);
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not find one of those traders.');
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -69,25 +178,48 @@ export function VersusView() {
     }
     return { ...r, va, vb, w };
   });
+  const exposure = (() => {
+    if (!ta || !tb) return [];
+    const m = new Map<string, { name: string; A: number; B: number }>();
+    for (const [k, t] of [['A', ta], ['B', tb]] as const) for (const p of t.positions) {
+      const r = m.get(p.symbol) ?? { name: p.symbol, A: 0, B: 0 };
+      r[k] += (p.side === 'long' ? 1 : -1) * p.notional;
+      m.set(p.symbol, r);
+    }
+    return [...m.values()].sort((x, y) => Math.abs(y.A) + Math.abs(y.B) - Math.abs(x.A) - Math.abs(x.B)).slice(0, 14);
+  })();
+  const gap = (f: (t: T) => number | null | undefined) => (ta && tb ? (f(tb) ?? 0) - (f(ta) ?? 0) : null);
+  const pnlGap = gap((t) => t.wallet?.headline);
+  const eqGap = gap((t) => t.equity);
 
   return (
     <>
-      <div className="hero"><div><h2>Versus</h2><p>Put two Phoenix traders head to head: profit, returns, volume and how much risk each one is carrying. Refreshes every 30 seconds.</p></div></div>
-      <Panel title="Pick two traders" pad>
+      <div className="hero"><div><h2>Versus</h2><p>Put two Phoenix wallets head to head: wallet PnL, portfolio, profit over every window, activity, risk, exposure by market, PnL over time and every open position, fill and funding payment.</p></div></div>
+      <Panel title="Compare wallets" pad
+        right={a && b ? (
+          <div className="panel-tools">
+            <span className={`badge ${updating ? 'warn' : 'live'}`}>{updating ? 'Updating…' : 'Live'}</span>
+            {updated ? <span className="muted" style={{ fontSize: 12 }}>updated {new Date(updated).toLocaleTimeString('en-GB', { timeZone: 'UTC' })} UTC</span> : null}
+            <Switch on={auto} onChange={setAuto} label="Auto 30s" />
+            <button type="button" className="btn" onClick={() => { A.reload(); B.reload(); }} aria-label="Refresh now"><IRefresh className={updating ? 'spin' : ''} />Refresh</button>
+          </div>
+        ) : null}>
         <form className="vs-form" onSubmit={go}>
-          <input className="input" placeholder="Trader A · address or name.sol" value={ia} onChange={(e) => setIa(e.target.value)} aria-label="Trader A" />
-          <span className="accent" style={{ fontWeight: 800, textAlign: 'center' }}>VS</span>
-          <input className="input" placeholder="Trader B · address or name.sol" value={ib} onChange={(e) => setIb(e.target.value)} aria-label="Trader B" />
-          <button className="btn primary" type="submit">Compare</button>
+          <input className="input" placeholder="Wallet A · address or name.sol" value={ia} onChange={(e) => setIa(e.target.value)} aria-label="Wallet A" />
+          <button type="button" className="btn" title="Swap A and B" onClick={() => { setIa(ib); setIb(ia); if (a && b) router.push(`/versus?a=${b}&b=${a}`); }}>⇄</button>
+          <input className="input" placeholder="Wallet B · address or name.sol" value={ib} onChange={(e) => setIb(e.target.value)} aria-label="Wallet B" />
+          <button className="btn primary" type="submit" disabled={busy}>{busy ? 'Comparing…' : 'Compare'}</button>
         </form>
-        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap', alignItems: 'center' }}>
           {me ? <button type="button" className="btn" onClick={() => setIa(me)}>Use my wallet as A</button> : null}
-          <Link className="btn" href="/leaderboard">Pick from the leaderboard</Link>
+          <Link className="btn" href="/traders">Pick from the leaderboard</Link>
+          <span className="muted" style={{ fontSize: 12 }}>Press Enter to compare.</span>
         </div>
-        {err ? <p className="down" style={{ margin: '10px 0 0' }}>{err}</p> : null}
+        {err ? <p className="down" style={{ margin: '10px 0 0' }} role="alert">{err}</p> : null}
+        {ta?.pnlError || tb?.pnlError ? <p className="badge warn" style={{ marginTop: 10, display: 'inline-block' }}>{ta?.pnlError ? `A: ${ta.pnlError}` : ''} {tb?.pnlError ? `B: ${tb.pnlError}` : ''}</p> : null}
       </Panel>
       {!a || !b ? (
-        <Panel title="Head to head"><Empty>Enter two traders above, or press Versus on any leaderboard row.</Empty></Panel>
+        <Panel title="Head to head"><Empty>Enter two wallets above, or press Versus on any trader.</Empty></Panel>
       ) : !A.data || !B.data ? (
         <Panel title="Head to head"><Skeleton rows={10} /></Panel>
       ) : !ta || !tb ? (
@@ -96,30 +228,55 @@ export function VersusView() {
         <>
           <section className="panel">
             <div className="vs-grid">
-              <div className="panel-b" style={{ textAlign: 'right' }}>
-                <Link href={`/trader/${a}`} className="mono accent" style={{ fontSize: 18, fontWeight: 700 }}>{short(a)}</Link>
-                <div className="muted">{ta.leader ? `Daily rank #${ta.leader.rank.toLocaleString()}` : 'Unranked'} · <span className={tierLabel(ta.risk.tier).tone}>{tierLabel(ta.risk.tier).label}</span></div>
-                <div className="num" style={{ fontSize: 28, fontWeight: 800 }}>{winsA}</div>
+              <Banner t={ta} color={CA} label="Wallet A" />
+              <div className="vs-mid" style={{ flexDirection: 'column', gap: 6, padding: '10px 4px' }}>
+                <span>VS</span>
+                <span style={{ fontSize: 14 }}>{winsA}–{winsB}</span>
               </div>
-              <div className="vs-mid">VS</div>
-              <div className="panel-b">
-                <Link href={`/trader/${b}`} className="mono" style={{ fontSize: 18, fontWeight: 700, color: '#60a5fa' }}>{short(b)}</Link>
-                <div className="muted">{tb.leader ? `Daily rank #${tb.leader.rank.toLocaleString()}` : 'Unranked'} · <span className={tierLabel(tb.risk.tier).tone}>{tierLabel(tb.risk.tier).label}</span></div>
-                <div className="num" style={{ fontSize: 28, fontWeight: 800 }}>{winsB}</div>
-              </div>
+              <Banner t={tb} color={CB} label="Wallet B" />
             </div>
-            <div style={{ borderTop: '1px solid var(--border)' }}>
-              {rows.map((r) => (
+            <div className="grid g-3e" style={{ gap: 0, borderTop: '1px solid var(--border)' }}>
+              <div className="panel-b" style={{ textAlign: 'center' }}><div className="muted" style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.08em' }}>PnL gap (B − A)<Tip text="Wallet B's PnL minus wallet A's." /></div><div className={`num ${pnlGap != null && pnlGap >= 0 ? 'up' : 'down'}`} style={{ fontSize: 22, fontWeight: 800 }}>{pnlGap != null ? signedUsd(pnlGap) : '—'}</div></div>
+              <div className="panel-b" style={{ textAlign: 'center', borderLeft: '1px solid var(--border)' }}><div className="muted" style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.08em' }}>Equity gap (B − A)</div><div className={`num ${eqGap != null && eqGap >= 0 ? 'up' : 'down'}`} style={{ fontSize: 22, fontWeight: 800 }}>{eqGap != null ? signedUsd(eqGap) : '—'}</div></div>
+              <div className="panel-b" style={{ textAlign: 'center', borderLeft: '1px solid var(--border)' }}><div className="muted" style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: '.08em' }}>Rows won</div><div className="num" style={{ fontSize: 22, fontWeight: 800 }}><span style={{ color: CA }}>{winsA}</span> – <span style={{ color: CB }}>{winsB}</span></div></div>
+            </div>
+          </section>
+
+          <PnlPanel title="PnL over time, overlaid" res={res} onRes={setRes} traders={[{ name: 'A', color: CA, parts: ta.pnlParts }, { name: 'B', color: CB, parts: tb.pnlParts }]} />
+
+          <div className="grid g-3">
+            <section className="panel">
+              <div className="panel-h"><h2>Stat by stat</h2><span className="sp" /><Seg label="Group" value={group} onChange={setGroup} options={[{ v: 'all', l: 'All' }, { v: 'Account', l: 'Account' }, { v: 'Profit', l: 'Profit' }, { v: 'Activity', l: 'Activity' }, { v: 'Risk', l: 'Risk' }]} /></div>
+              {rows.filter((r) => group === 'all' || r.group === group).map((r) => (
                 <div className="vs-row" key={r.label}>
                   <div className={`num ${r.w === 'a' ? 'win' : ''}`}>{r.va != null ? r.fmt(r.va) : '—'}</div>
                   <div className="lab">{r.label}<Tip text={r.tip} /></div>
                   <div className={`num ${r.w === 'b' ? 'win' : ''}`}>{r.vb != null ? r.fmt(r.vb) : '—'}</div>
                 </div>
               ))}
+              <div className="pager"><span>Orange marks the leader on each row; rows with no better side are not scored.</span></div>
+            </section>
+            <div className="grid" style={{ alignContent: 'start' }}>
+              <Panel title="Risk side by side" tip="Buffer used: maintenance margin as a share of account value. At 100% Phoenix can liquidate." pad>
+                <div className="grid g-2" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                  {[{ t: ta, c: CA, l: 'A' }, { t: tb, c: CB, l: 'B' }].map((x) => (
+                    <div key={x.l} style={{ textAlign: 'center' }}>
+                      <Gauge value={Math.min(100, x.t.risk.bufferUsed ?? 0)} label={`${x.l} · buffer used`} color={x.c} />
+                      <div className="muted" style={{ fontSize: 12 }}>{x.t.risk.leverage != null ? `${x.t.risk.leverage.toFixed(2)}×` : '—'} lev · {x.t.risk.nearest != null ? `${pct(x.t.risk.nearest, 1, false)} room` : 'no positions'}</div>
+                    </div>
+                  ))}
+                </div>
+              </Panel>
+              <Panel title="Exposure by market" tip="Net position value in each market for both wallets. Bars above zero are long, below zero short." pad expandable>
+                {exposure.length ? <CatBars height={320} fmt={(v) => usd(v)} data={exposure} series={[{ key: 'A', name: 'Wallet A', color: CA }, { key: 'B', name: 'Wallet B', color: CB }]} /> : <Empty>Neither wallet has open positions.</Empty>}
+              </Panel>
             </div>
-            <div className="pager"><span>Orange marks the leader on each row. The score counts rows won.</span></div>
-          </section>
-          <PnlPanel title="Profit and loss, side by side" series={[{ name: short(a), color: '#ff7a00', points: ta.pnlSeries }, { name: short(b), color: '#60a5fa', points: tb.pnlSeries }]} />
+          </div>
+
+          <div className="grid g-2 vs-cols">
+            <Lists t={ta} color={CA} />
+            <Lists t={tb} color={CB} />
+          </div>
         </>
       )}
     </>
