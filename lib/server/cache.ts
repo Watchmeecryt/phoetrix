@@ -3,21 +3,21 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 type Entry = { at: number; ttl: number; value: unknown };
-type Job = { path: string; timeoutMs: number; bg: boolean; attempt: number; resolve: (v: unknown) => void; reject: (e: unknown) => void };
+type Job = { path: string; timeoutMs: number; bg: boolean; prio: number; attempt: number; resolve: (v: unknown) => void; reject: (e: unknown) => void };
 const g = globalThis as unknown as {
   __ptCache?: Map<string, Entry>;
   __ptInflight?: Map<string, Promise<unknown>>;
   __ptReq?: Map<string, Promise<unknown>>;
   __ptStats?: { requests: number; limited: number; lastRetryAfter: number; hi: number; lo: number; maxWaitHi: number };
   __ptSched?: { hi: Job[]; lo: Job[]; running: number; runningLo: number; tokens: number; refillAt: number; pauseHi: number; pauseLo: number; timer: ReturnType<typeof setTimeout> | null };
-  __ptBg?: AsyncLocalStorage<boolean>;
+  __ptBg?: AsyncLocalStorage<number>;
 };
 const store = (g.__ptCache ??= new Map());
 const inflight = (g.__ptInflight ??= new Map());
 const reqInflight = (g.__ptReq ??= new Map());
 export const apiStats = (g.__ptStats ??= { requests: 0, limited: 0, lastRetryAfter: 0, hi: 0, lo: 0, maxWaitHi: 0 });
 const S = (g.__ptSched ??= { hi: [], lo: [], running: 0, runningLo: 0, tokens: 20, refillAt: Date.now(), pauseHi: 0, pauseLo: 0, timer: null });
-const bgCtx = (g.__ptBg ??= new AsyncLocalStorage<boolean>());
+const bgCtx = (g.__ptBg ??= new AsyncLocalStorage<number>());
 
 export const API = (process.env.PHOENIX_API_URL || 'https://perp-api.phoenix.trade').replace(/\/$/, '');
 
@@ -29,11 +29,21 @@ const RATE = 1.9; // sustained requests per second overall
 const BURST = 30;
 const LO_RESERVE = 18; // tokens background work must leave for users (a cold Versus pair needs ~14)
 
-/** Run fn with every Phoenix request inside it treated as background (lower priority). */
-export function runBg<T>(fn: () => Promise<T>): Promise<T> {
-  return bgCtx.run(true, fn);
+/** Background tiers: 1 = feeds a visible panel (risk scan / liquidation map), 2 = keeps hot pages
+ * fresh (busiest markets, top wallets, stale refreshes), 3 = bulk history (all markets, volume, backfill). */
+export type BgPrio = 1 | 2 | 3;
+/** Run fn with every Phoenix request inside it treated as background at the given tier. */
+export function runBg<T>(fn: () => Promise<T>, prio: BgPrio = 2): Promise<T> {
+  return bgCtx.run(prio, fn);
 }
-const isBg = () => bgCtx.getStore() === true;
+const bgPrio = () => bgCtx.getStore();
+const isBg = () => bgPrio() !== undefined;
+function enqueueLo(job: Job, front = false) {
+  // Keep the background queue ordered by tier; FIFO within a tier.
+  let i = front ? S.lo.findIndex((j) => j.prio >= job.prio) : S.lo.findIndex((j) => j.prio > job.prio);
+  if (i < 0) i = S.lo.length;
+  S.lo.splice(i, 0, job);
+}
 
 function refill() {
   const now = Date.now();
@@ -81,7 +91,7 @@ async function exec(job: Job) {
       S.pauseLo = Date.now() + ms + 500;
       S.pauseHi = Math.max(S.pauseHi, Date.now() + ms);
       S.tokens = 0;
-      if (job.attempt < 4) { job.attempt++; (job.bg ? S.lo : S.hi).unshift(job); return; }
+      if (job.attempt < 4) { job.attempt++; if (job.bg) enqueueLo(job, true); else S.hi.unshift(job); return; }
       job.reject(new Error(`Phoenix rate limited: ${job.path}`));
       return;
     }
@@ -89,13 +99,13 @@ async function exec(job: Job) {
       const body = await res.text().catch(() => '');
       const err = new Error(`Phoenix ${res.status} ${job.path}: ${body.slice(0, 120)}`) as Error & { status?: number };
       err.status = res.status;
-      if (res.status >= 500 && job.attempt < 2) { job.attempt++; (job.bg ? S.lo : S.hi).push(job); return; }
+      if (res.status >= 500 && job.attempt < 2) { job.attempt++; if (job.bg) enqueueLo(job); else S.hi.push(job); return; }
       job.reject(err);
       return;
     }
     job.resolve(await res.json());
   } catch (e) {
-    if (job.attempt < 2) { job.attempt++; (job.bg ? S.lo : S.hi).push(job); return; }
+    if (job.attempt < 2) { job.attempt++; if (job.bg) enqueueLo(job); else S.hi.push(job); return; }
     job.reject(e);
   } finally {
     S.running--;
@@ -111,19 +121,20 @@ export function phoenixGet<T>(path: string, timeoutMs = 20000): Promise<T> {
   const running = reqInflight.get(path);
   if (running) {
     // A user now wants something queued as background: promote it.
-    if (!bg) { const i = S.lo.findIndex((j) => j.path === path); if (i >= 0) { S.hi.push(S.lo.splice(i, 1)[0]); pump(); } }
+    if (!bg) { const i = S.lo.findIndex((j) => j.path === path); if (i >= 0) { const j = S.lo.splice(i, 1)[0]; j.bg = false; S.hi.push(j); pump(); } }
     return running as Promise<T>;
   }
   const p = new Promise<unknown>((resolve, reject) => {
-    (bg ? S.lo : S.hi).push({ path, timeoutMs, bg, attempt: 0, resolve, reject });
+    const job: Job = { path, timeoutMs, bg, prio: bgPrio() ?? 0, attempt: 0, resolve, reject };
+    if (bg) enqueueLo(job); else S.hi.push(job);
     pump();
   }).finally(() => reqInflight.delete(path));
   reqInflight.set(path, p);
   return p as Promise<T>;
 }
-/** Same as phoenixGet but always background priority. */
-export function phoenixBg<T>(path: string, timeoutMs = 20000): Promise<T> {
-  return runBg(() => phoenixGet<T>(path, timeoutMs));
+/** Same as phoenixGet but always background priority (tier 3 unless already inside a tier). */
+export function phoenixBg<T>(path: string, timeoutMs = 20000, prio?: BgPrio): Promise<T> {
+  return runBg(() => phoenixGet<T>(path, timeoutMs), prio ?? (bgPrio() as BgPrio | undefined) ?? 3);
 }
 
 /** Stale-while-revalidate cache: fresh within ttl; after that the last value is served
@@ -148,7 +159,7 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
         inflight.delete(key);
       }
     };
-    running = bgRefresh ? runBg(run) : run();
+    running = bgRefresh ? runBg(run, (bgPrio() as BgPrio | undefined) ?? 2) : run();
     inflight.set(key, running);
     running.catch(() => {});
   }

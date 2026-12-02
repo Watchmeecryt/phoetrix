@@ -1,18 +1,18 @@
 // Keeps every page's data hot: prewarms at boot and refreshes on a schedule, all at
 // background priority so user requests always go first.
-import { runBg } from './cache';
+import { runBg, type BgPrio } from './cache';
 import { getCandles, getCatalog, getFundingHistory, getMarkets, getPulse, getTrader, loadLeadersPublic, getLeaderboard } from './phoenix';
 import { getAnalytics, getExchangeStats, getGlobal, getLlama, getMarketVolumes, getTraderStats } from './extra';
 
 const CANDLE_LIMIT = { '1h': 168, '15m': 192, '1d': 120 } as const;
 const g = globalThis as unknown as { __ptWarm?: boolean };
 
-function every(ms: number, delay: number, fn: () => Promise<unknown>) {
+function every(ms: number, delay: number, fn: () => Promise<unknown>, prio: BgPrio = 2) {
   let busy = false;
   const run = async () => {
     if (busy) return;
     busy = true;
-    try { await runBg(fn); } catch { /* next tick retries */ } finally { busy = false; }
+    try { await runBg(fn, prio); } catch { /* next tick retries */ } finally { busy = false; }
   };
   setTimeout(() => { void run(); setInterval(() => void run(), ms).unref?.(); }, delay).unref?.();
 }
@@ -42,12 +42,12 @@ export function startWarm() {
   every(30 * 60_000, 120_000, async () => {
     const syms = (await bySymbolVolume()).slice(30);
     await pool(syms.flatMap((s) => [[s, '1h'], [s, '15m']] as const), 2, ([s, tf]) => getCandles(s, tf, CANDLE_LIMIT[tf]));
-  });
+  }, 3);
   every(30 * 60_000, 60_000, async () => {
     const syms = await bySymbolVolume();
     await pool(syms, 2, (s) => getCandles(s, '1d', CANDLE_LIMIT['1d']));
     await pool(syms, 2, (s) => getFundingHistory(s));
-  });
+  }, 3);
   // Leaderboard and its common sorts, then the top wallets for Versus / profiles.
   every(10 * 60_000, 10_000, async () => {
     await loadLeadersPublic();

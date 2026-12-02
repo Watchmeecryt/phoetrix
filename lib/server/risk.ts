@@ -37,7 +37,7 @@ async function scan() {
       while (i < users.length) {
         const u = users[i++];
         try {
-          const st = await phoenixBg<StateResp>(`/v1/trader/state/${u}`);
+          const st = await phoenixBg<StateResp>(`/v1/trader/state/${u}`, 20000, 1);
           const r = positionsFromState(st, dec);
           accounts++;
           positions.push(...r.positions);
@@ -66,7 +66,7 @@ async function scan() {
 export function startRiskJob() {
   if (R.timer) return;
   const fresh = R.snap && Date.now() - Date.parse(R.snap.at) < 15 * 60_000; // restored from the disk snapshot
-  setTimeout(() => void scan(), fresh ? 15 * 60_000 : 20000); // after leaderboard warm-up
+  setTimeout(() => void scan(), fresh ? 15 * 60_000 : 3000); // waits for the leaderboard inside scan()
   R.timer = setInterval(() => void scan(), 15 * 60_000);
 }
 

@@ -375,7 +375,7 @@ export async function getLeaderEntry(user: string) {
 }
 
 export function warmLeaders() {
-  void runBg(() => loadLeaders()).catch(() => {});
+  void runBg(() => loadLeaders(), 1).catch(() => {}); // the risk scan and liquidation map need it first
 }
 
 /* ---------------- Traders ---------------- */
