@@ -129,6 +129,10 @@ Each alert is a formatted message with a **chart image** (venues side by side, P
 
 Your bot token is stored only on the server (in `CACHE_DIR/alerts.json`, mode 600), is never sent back to the browser, and is never logged. You can delete a setup at any time and the token is erased. Requests that carry tokens are rate limited per IP.
 
+Two real alerts delivered to Telegram: Phoenix had the lowest ANT price, with the price-gap chart and the Trade on Phoenix and View on Phoetrix buttons.
+
+![Two Telegram alerts from Phoetrix: Phoenix has the lowest price for ANT, with a price-gap chart](docs/telegram-alerts.png)
+
 ### 🔌 API (`/api-docs`)
 
 Free JSON endpoints for agents and scripts, no key needed, CORS open, cached with `Cache-Control` and `ETag` (a repeat call can be a tiny `304`): `/api/v1/compare?symbol=`, `/api/v1/wins` and `/api/v1/share-history`. The docs page has copy-ready `curl` examples; `public/llms.txt` and `AGENTS.md` describe them for AI agents.
