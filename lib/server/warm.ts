@@ -30,6 +30,13 @@ async function pool<T>(items: T[], n: number, fn: (x: T) => Promise<unknown>) {
 export function startWarm() {
   if (g.__ptWarm) return;
   g.__ptWarm = true;
+
+  // Default Funding history selection (top names by volume) + 1h candles/premium for the same set, first.
+  every(3 * 60_000, 1_500, async () => {
+    const syms = (await bySymbolVolume()).slice(0, 8);
+    await pool(syms, 2, (s) => getFundingHistory(s));
+    await pool(syms, 2, (s) => getCandles(s, '1h', CANDLE_LIMIT['1h']));
+  }, 1);
   // Page-level aggregates.
   every(60_000, 1_000, () => Promise.allSettled([getCatalog(), getMarkets(), getPulse(), getExchangeStats(), getAnalytics(), getMarketVolumes()]));
   every(5 * 60_000, 4_000, () => Promise.allSettled([getLlama(), getGlobal(), getTraderStats()]));

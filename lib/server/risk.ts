@@ -10,7 +10,7 @@ import { getLiquidations } from './liqs';
  * - market prices: Phoenix mark and oracle prices */
 
 export { positionsFromState, distancePct, type StateResp, type RiskPosition } from '../traderBuild';
-import { distancePct, positionsFromState, type StateResp, type RiskPosition } from '../traderBuild';
+import { distancePct, estimateLiqPrice, positionsFromState, usableLiq, type StateResp, type RiskPosition } from '../traderBuild';
 
 export type AcctSummary = { user: string; equity: number; exposure: number; upnl: number; positions: number; long: number; short: number; lev: number; top: string | null; topSide: 'long' | 'short' | null };
 type Snapshot = { at: string; accounts: number; positions: RiskPosition[]; accts: AcctSummary[] };
@@ -160,22 +160,60 @@ function feedRows(markets: Awaited<ReturnType<typeof getMarkets>>) {
 
 export type RiskData = Awaited<ReturnType<typeof getRisk>>;
 
-/** Liquidation map for one market: tracked position value by liquidation price level, longs below mark, shorts above. */
-export async function getLiqMap(symbol: string, levels = 36, span = 25) {
+/** Estimated liquidation price for a tracked position: prefer a usable Phoenix price, otherwise entry, leverage and maintenance. */
+function liqOf(p: RiskPosition, mark: number, maxLeverage?: number) {
+  const mm = (p.mm ?? 0) > 0 ? p.mm! : 0.5 / Math.max(2, maxLeverage || 20);
+  if (usableLiq(p.liq, mark)) return p.liq;
+  return estimateLiqPrice(p.side, p.entry || mark, p.leverage, mm);
+}
+
+/** Liquidation map for one market: estimated position value by liquidation price, longs below the mark, shorts above.
+ *  Levels are estimates, not a forecast, and only cover the accounts we have scanned. */
+export async function getLiqMap(symbol: string, levels = 36, span = 60) {
   const snap = R.snap;
   const m = (await getMarkets()).find((x) => x.symbol === symbol);
-  if (!snap || !m || !m.mark) return { ready: !!snap, symbol, mark: m?.mark ?? 0, rows: [] as { price: number; long: number; short: number }[] };
-  const lo = m.mark * (1 - span / 100);
-  const hi = m.mark * (1 + span / 100);
+  const empty = { ready: !!snap, symbol, mark: m?.mark ?? 0, rows: [] as { price: number; long: number; short: number }[], source: 'none' as const, tracked: 0 };
+  if (!snap || !m || !m.mark) return empty;
+
+  type Pt = { liq: number; side: 'long' | 'short'; value: number };
+  const pts: Pt[] = [];
+  for (const p of snap.positions) {
+    if (p.symbol !== symbol || !(p.value > 0)) continue;
+    const liq = liqOf(p, m.mark, m.maxLeverage);
+    if (liq == null) continue;
+    pts.push({ liq, side: p.side, value: p.value });
+  }
+  let source: 'positions' | 'fills' | 'none' = pts.length ? 'positions' : 'none';
+
+  // Thin markets may have no scanned open positions: fall back to recent liquidation fills.
+  if (!pts.length) {
+    for (const f of getLiquidations().recent) {
+      if (f.symbol !== symbol || !(f.notional > 0) || !(f.price > 0)) continue;
+      // A liquidation sell closes a long (level sits below the then-price); a buy closes a short.
+      pts.push({ liq: f.price, side: f.side === 'sell' ? 'long' : 'short', value: f.notional });
+    }
+    if (pts.length) source = 'fills';
+  }
+  if (!pts.length) return { ...empty, ready: true, source };
+
+  const capLo = m.mark * (1 - span / 100);
+  const capHi = m.mark * (1 + span / 100);
+  const inWin = pts.filter((p) => p.liq >= capLo && p.liq <= capHi);
+  const use = inWin.length ? inWin : pts;
+  let lo = Math.min(m.mark * 0.9, ...use.map((p) => p.liq)) * 0.98;
+  let hi = Math.max(m.mark * 1.1, ...use.map((p) => p.liq)) * 1.02;
+  if (inWin.length) { lo = Math.max(capLo, lo); hi = Math.min(capHi, hi); }
+  if (!(hi > lo)) { lo = capLo; hi = capHi; }
   const step = (hi - lo) / levels;
   const rows = Array.from({ length: levels }, (_, i) => ({ price: lo + step * (i + 0.5), long: 0, short: 0 }));
-  for (const p of snap.positions) {
-    if (p.symbol !== symbol || !p.liq || p.liq < lo || p.liq >= hi) continue;
-    const i = Math.min(levels - 1, Math.floor((p.liq - lo) / step));
-    const v = p.size * m.mark;
-    if (p.side === 'long') rows[i].long += v; else rows[i].short += v;
+  let tracked = 0;
+  for (const p of use) {
+    const i = Math.max(0, Math.min(levels - 1, Math.floor((p.liq - lo) / step)));
+    if (p.side === 'long') rows[i].long += p.value; else rows[i].short += p.value;
+    tracked += p.value;
   }
-  return { ready: true, symbol, mark: m.mark, rows: rows.reverse() };
+  if (!rows.some((r) => r.long || r.short)) return { ...empty, ready: true, source: 'none' as const };
+  return { ready: true, symbol, mark: m.mark, rows: rows.reverse(), source, tracked };
 }
 
 const LEV_SIDE = [

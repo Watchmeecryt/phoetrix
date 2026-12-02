@@ -50,6 +50,22 @@ export type SeriesSpec = {
 
 /** One chart for bars, lines and areas (stacked or not, one or two axes) with crosshair tooltip,
  * clickable legend to hide series and an optional brush to zoom into a window. */
+
+/** Evenly spaced ticks with unique formatted labels, so a long range does not repeat "25 Nov" four times. */
+function uniqueTicks(data: Record<string, number>[], xKey: string, fmt: (t: number) => string, max = 7) {
+  const times = data.map((d) => Number(d[xKey])).filter((t) => Number.isFinite(t));
+  if (times.length < 2) return undefined;
+  const groups: { l: string; t: number }[] = [];
+  for (const t of times) {
+    const l = fmt(t);
+    if (!groups.length || groups[groups.length - 1].l !== l) groups.push({ l, t });
+  }
+  if (groups.length <= 1) return undefined;
+  if (groups.length <= max) return groups.map((g) => g.t);
+  return Array.from({ length: max }, (_, i) => groups[Math.round(i * (groups.length - 1) / (max - 1))].t)
+    .filter((t, i, a) => a.indexOf(t) === i);
+}
+
 export function TSChart({
   data, series, height = 280, fmtY, fmtY2, fmtX, brush = false, legend, zero = false, onPick, xKey = 't', yDomain, refY, loading, empty,
 }: {
@@ -104,7 +120,7 @@ export function TSChart({
               ))}
             </defs>
             <CartesianGrid stroke={th['--border']} vertical={false} />
-            <XAxis dataKey={xKey} tickFormatter={fmtX} minTickGap={36} tick={tick} tickLine={false} axisLine={{ stroke: th['--border'] }} />
+            <XAxis dataKey={xKey} tickFormatter={fmtX} ticks={uniqueTicks(data, xKey, fmtX)} minTickGap={28} tick={tick} tickLine={false} axisLine={{ stroke: th['--border'] }} interval="preserveStartEnd" />
             <YAxis yAxisId="left" tickFormatter={fmtY} width={66} tick={tick} tickLine={false} axisLine={false} domain={yDomain ?? ['auto', 'auto']} />
             {hasRight ? <YAxis yAxisId="right" orientation="right" tickFormatter={fmtY2 ?? fmtY} width={66} tick={tick} tickLine={false} axisLine={false} /> : null}
             <Tooltip
@@ -281,14 +297,14 @@ export function LiqLevels({ rows, mark, height = 420, fmt, fmtPrice, loading, em
   let markName: string | undefined;
   let best = Infinity;
   for (const d of data) { const g = Math.abs(d.price - mark); if (g < best) { best = g; markName = d.name; } }
-  if (!rows.length) return <LoadOrEmpty loading={loading} empty={empty} height={height} />;
+  if (!rows.some((r) => r.long || r.short)) return <LoadOrEmpty loading={loading} empty={empty ?? 'No estimated liquidation levels in this market.'} height={height} />;
   return (
     <div className="chart" style={{ height }}>
       <Watermark />
       <ResponsiveContainer width="100%" height="100%">
         <BarChart data={data} layout="vertical" margin={{ top: 4, right: 16, left: 4, bottom: 0 }} barCategoryGap={1}>
           <CartesianGrid stroke={th['--border']} horizontal={false} />
-          <XAxis type="number" tickFormatter={fmt} tick={tick} tickLine={false} axisLine={false} />
+          <XAxis type="number" domain={[0, (max: number) => (max > 0 ? max * 1.08 : 1)]} tickFormatter={fmt} tick={tick} tickLine={false} axisLine={false} />
           <YAxis type="category" dataKey="name" width={84} tick={tick} tickLine={false} axisLine={false} interval={Math.max(0, Math.floor(data.length / 18))} />
           <Tooltip cursor={{ fill: th['--hover'] }} contentStyle={tipStyle} labelFormatter={(l) => `Liquidation price ≈ ${l}`} formatter={(v: number, n: string) => [fmt(v), n]} />
           {markName ? <ReferenceLine y={markName} stroke="#ff7a00" strokeDasharray="4 3" label={{ value: `mark ${fmtPrice(mark)}`, fill: '#ff7a00', fontSize: 10, position: 'insideRight' }} /> : null}

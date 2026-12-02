@@ -12,7 +12,7 @@ import type { Fill } from '@/lib/types';
 type Liq = { ready: boolean; progress: number; target: number; total: number; count: number; longs: number; shorts: number; byMarket: { symbol: string; value: number; count: number; longs: number; shorts: number }[]; hourly: { t: number; longs: number; shorts: number }[]; recent: Fill[] };
 type Near = { user: string; symbol: string; side: 'long' | 'short'; value: number; liq: number | null; mark: number; distance: number; leverage: number };
 type Resp = { liq: Liq; scanReady: boolean; scanAt: string | null; near: Near[]; markets: { symbol: string; logo: string | null; tracked: number }[] };
-type LiqMap = { ready: boolean; symbol: string; mark: number; rows: { price: number; long: number; short: number }[] };
+type LiqMap = { ready: boolean; symbol: string; mark: number; rows: { price: number; long: number; short: number }[]; source?: 'positions' | 'fills' | 'none' };
 const hour = (t: number) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC';
 
 export function LiqView() {
@@ -59,9 +59,9 @@ export function LiqView() {
       </div>
       <div className="grid g-3">
         <Panel title={`Liquidation map${sym ? ` · ${sym}` : ''}`} expandable pad
-          tip="Estimated liquidation prices of tracked open positions, in price bands around the mark. Longs sit below (green), shorts above (red)."
+          tip="These levels are estimates, not a forecast: for each tracked open position we take Phoenix's liquidation price when it looks usable, otherwise entry × (1 −/+ 1/leverage + maintenance). Longs sit below the mark (green), shorts above (red). Only scanned accounts are included, so a quiet market may have no bars."
           toolbar={<div className="chips">{data.markets.map((m) => <button key={m.symbol} type="button" className={m.symbol === sym ? 'on' : ''} onClick={() => setSym(m.symbol)}>{m.logo ? <img src={m.logo} alt="" /> : null}{m.symbol}</button>)}</div>}>
-          {map?.ready && map.rows.length ? <LiqLevels rows={map.rows} mark={map.mark} height={460} fmt={(v) => usd(v)} fmtPrice={price} /> : (data.scanReady && map?.ready ? <Empty>No tracked liquidation prices in this market.</Empty> : <Loader label="Mapping liquidation levels…" height={460} />)}
+          {map?.ready && map.rows.some((r) => r.long || r.short) ? <LiqLevels rows={map.rows} mark={map.mark} height={460} fmt={(v) => usd(v)} fmtPrice={price} /> : (data.scanReady && map?.ready ? <Empty>No estimated liquidation levels for this market: none of the scanned accounts have an open position here, and there were no recent liquidations to plot.</Empty> : <Loader label="Mapping liquidation levels…" height={460} />)}
         </Panel>
         <Panel title="Longs vs shorts by market" tip="Liquidated value per market, split into longs and shorts." pad expandable>
           {l.byMarket.length ? <CatBars horizontal height={460} fmt={(v) => usd(v)} data={l.byMarket.slice(0, 15).map((m) => ({ name: m.symbol, longs: m.longs, shorts: m.shorts }))} series={[{ key: 'longs', name: 'Longs', color: UP, stack: 's' }, { key: 'shorts', name: 'Shorts', color: DOWN, stack: 's' }]} /> : <Empty>No liquidations in the window.</Empty>}

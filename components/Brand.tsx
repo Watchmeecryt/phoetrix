@@ -1,5 +1,4 @@
 'use client';
-import { useEffect, useState } from 'react';
 
 // Phoetrix mark: a phoenix flame with a rising bar chart cut out of it (Phoenix + Metrics).
 export const MARK_PATH = 'M33 3C35 13 51 19 51 37C51 50 42.5 60 32 60C21.5 60 13 50.5 13 38.5C13 30 17 24.5 22 20.5C21.5 26 23.5 30 27 32C25 22.5 27.5 11 33 3Z';
@@ -57,14 +56,8 @@ export function Watermark() {
 }
 
 /** Shows the loader while waiting; after `graceMs` with nothing, shows the real empty message. */
-export function LoadOrEmpty({ loading, label, empty = 'No data for this period.', height = 220, graceMs = 12000 }: { loading?: boolean | string; label?: string; empty?: string; height?: number | string; graceMs?: number }) {
-  const [late, setLate] = useState(false);
-  useEffect(() => {
-    if (loading !== undefined) return;
-    const t = setTimeout(() => setLate(true), graceMs);
-    return () => clearTimeout(t);
-  }, [loading, graceMs]);
-  const isLoading = loading === undefined ? !late : !!loading;
-  if (isLoading) return <Loader label={typeof loading === 'string' ? loading : label ?? 'Loading chart…'} height={height} />;
+export function LoadOrEmpty({ loading, label, empty = 'No data for this period.', height = 220 }: { loading?: boolean | string; label?: string; empty?: string; height?: number | string; graceMs?: number }) {
+  // Never flip to "no data" on a timeout: keep the loader until the caller says the fetch finished.
+  if (loading === undefined || loading) return <Loader label={typeof loading === 'string' ? loading : label ?? 'Loading chart…'} height={height} />;
   return <div className="empty" style={{ height, display: 'grid', placeItems: 'center' }}>{empty}</div>;
 }

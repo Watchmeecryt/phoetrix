@@ -5,6 +5,7 @@ import { Bubbles, CatBars, PALETTE, TSChart, UP, DOWN } from '@/components/Chart
 import { Chips, Empty, Kpi, Pager, Panel, Seg, Skeleton, SortTh, Sym, inRange, paginate, type Range } from '@/components/ui';
 import { useApi } from '@/components/useApi';
 import { day, pct, usd } from '@/lib/fmt';
+const hourUtc = (t: number) => new Date(t).toLocaleString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }) + ' UTC';
 import type { MarketRow } from '@/lib/types';
 
 type Key = 'symbol' | 'fundingHourly' | 'funding8h' | 'fundingApr' | 'oiUsd' | 'volume24h' | 'nextFunding';
@@ -34,7 +35,7 @@ export function FundingView({ initial }: { initial?: MarketRow[] }) {
     const top = [...live].filter((x) => x.sector !== 'FX').sort((a, b) => b.volume24h - a.volume24h).slice(0, 4).map((x) => x.symbol);
     setPicked(m && !top.includes(m) ? [m, ...top.slice(0, 3)] : top);
   }, [live, picked.length, sp]);
-  const { data: multi } = useApi<Record<string, { t: number; rate: number }[]>>(picked.length ? `/api/funding-multi?symbols=${picked.join(',')}` : null, { every: 300000 });
+  const { data: multi, error: mErr, loading: mLoad } = useApi<Record<string, { t: number; rate: number }[]>>(picked.length ? `/api/funding-multi?symbols=${picked.join(',')}` : null, { every: 300000, retry: true });
   const hist = useMemo(() => {
     const m = new Map<number, Record<string, number>>();
     const acc: Record<string, number> = {};
@@ -92,7 +93,11 @@ export function FundingView({ initial }: { initial?: MarketRow[] }) {
               options={[...live].sort((a, b) => b.volume24h - a.volume24h).slice(0, 24).map((m) => ({ v: m.symbol, l: m.symbol, img: m.logo }))} />
           </>
         }>
-        {picked.length ? <TSChart key={mode + range + picked.join()} data={hist} height={360} fmtX={day} fmtY={fmtH} zero brush series={picked.map((s, i) => ({ key: s, name: s, kind: 'line', color: PALETTE[i % PALETTE.length] }))} /> : <Empty>Pick markets above.</Empty>}
+        {picked.length ? <TSChart key={mode + range + picked.join()} data={hist} height={360}
+          loading={!multi || mLoad ? (mErr ? 'Retrying funding history…' : 'Loading funding history…') : false}
+          empty="Phoenix has no funding periods for these markets in this range."
+          fmtX={range === '1D' ? hourUtc : day} fmtY={fmtH} zero brush
+          series={picked.map((s, i) => ({ key: s, name: s, kind: 'line', color: PALETTE[i % PALETTE.length] }))} /> : <Empty>Pick markets above.</Empty>}
       </Panel>
       <div className="grid g-2">
         <Panel title="Yearly funding by market" expandable pad tip="The 24 markets with the strongest funding right now, as yearly rates. Green: longs pay. Red: shorts pay.">

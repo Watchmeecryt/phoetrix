@@ -29,10 +29,24 @@ export type RiskPosition = {
   size: number;
   value: number; // USD at mark
   entry: number;
-  liq: number | null; // Phoenix liquidation price
+  liq: number | null; // Phoenix liquidation price when it looks usable
+  mm?: number; // maintenance margin as a fraction of position value
   leverage: number; // subaccount position value / effective collateral
   tier: string;
 };
+
+/** Isolated-style estimate: long liq = entry×(1 − 1/lev + mm), short = entry×(1 + 1/lev − mm). */
+export function estimateLiqPrice(side: 'long' | 'short', entry: number, leverage: number, mm: number) {
+  if (!(entry > 0) || !(leverage > 0) || !Number.isFinite(leverage) || leverage > 1e6) return null;
+  const px = side === 'long' ? entry * (1 - 1 / leverage + mm) : entry * (1 + 1 / leverage - mm);
+  return px > 0 && Number.isFinite(px) ? px : null;
+}
+
+/** Phoenix sometimes returns -1 or a raw integer with the wrong scale; keep only prices near the market. */
+export function usableLiq(liq: number | null | undefined, ref: number) {
+  return liq != null && ref > 0 && Number.isFinite(liq) && liq > ref * 0.05 && liq < ref * 20;
+}
+
 
 export function positionsFromState(state: StateResp, decimals: Map<string, number>): { positions: RiskPosition[]; equity: number; exposure: number; maintenance: number; initial: number; upnl: number; tier: string; riskState: string } {
   const out: RiskPosition[] = [];
@@ -60,17 +74,24 @@ export function positionsFromState(state: StateResp, decimals: Map<string, numbe
       const pm = mp[p.symbol];
       const value = Math.abs(Number(pm?.positionValue?.ui ?? 0));
       const lp = pm?.liquidationPrice;
-      const liq = Number(lp == null ? NaN : typeof lp === 'object' ? lp.ui : lp);
+      const rawLiq = Number(lp == null ? NaN : typeof lp === 'object' ? (lp as Ui).ui : lp);
+      const mmRaw = Number(pm?.maintenanceMargin?.ui ?? 0);
+      const mm = value > 0 && mmRaw > 0 ? mmRaw / value : 0;
+      const entry = Number(p.entryPriceUsd);
+      const side = lots > 0 ? 'long' as const : 'short' as const;
+      const leverage = ec > 0 ? subExposure / ec : Infinity;
+      const liq = usableLiq(rawLiq, entry || value) ? rawLiq : estimateLiqPrice(side, entry, leverage, mm);
       out.push({
         user: state.authority,
         sub: s.subaccountIndex,
         symbol: p.symbol,
-        side: lots > 0 ? 'long' : 'short',
+        side,
         size: Math.abs(lots),
         value,
-        entry: Number(p.entryPriceUsd),
-        liq: Number.isFinite(liq) && liq > 0 ? liq : null,
-        leverage: ec > 0 ? subExposure / ec : Infinity,
+        entry,
+        liq,
+        mm,
+        leverage,
         tier,
       });
     }

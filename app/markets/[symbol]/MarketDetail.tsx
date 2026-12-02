@@ -10,7 +10,7 @@ import { day, num, pct, price, usd } from '@/lib/fmt';
 import type { MarketRow } from '@/lib/types';
 
 type Candle = { t: number; o: number; h: number; l: number; c: number; v: number; m: number; n: number };
-type LiqMap = { ready: boolean; symbol: string; mark: number; rows: { price: number; long: number; short: number }[] };
+type LiqMap = { ready: boolean; symbol: string; mark: number; rows: { price: number; long: number; short: number }[]; source?: 'positions' | 'fills' | 'none' };
 const tfFmt = (tf: string) => (t: number) => (tf === '1d' ? day(t) : new Date(t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'UTC' }));
 
 function Countdown({ to }: { to: number | null }) {
@@ -30,7 +30,7 @@ export function MarketDetail({ symbol }: { symbol: string }) {
   const { data: candles, error: cErr } = useApi<Candle[]>(`/api/candles/${symbol}?tf=${tf}`, { every: 60000 });
   const cLoad = !candles && !cErr ? `Loading ${tf} candles…` : false;
   const { data: c1h } = useApi<Candle[]>(`/api/candles/${symbol}?tf=1h`, { every: 120000 });
-  const { data: funding, error: fErr } = useApi<{ t: number; rate: number }[]>(`/api/funding/${symbol}`, { every: 300000 });
+  const { data: funding, error: fErr, loading: fLoad } = useApi<{ t: number; rate: number }[]>(`/api/funding/${symbol}`, { every: 300000, retry: true });
   const { data: liqmap } = useApi<LiqMap>(`/api/liqmap/${symbol}`, { every: 60000 });
   const [fRange, setFRange] = useState<Range>('ALL');
   const m = useMemo(() => markets?.find((x) => x.symbol === symbol), [markets, symbol]);
@@ -93,7 +93,7 @@ export function MarketDetail({ symbol }: { symbol: string }) {
       <div className="grid g-2 wide-3">
         <Panel title="Funding history" expandable tip="Phoenix's hourly funding rate per period (bars) and the running total paid by longs (line). Positive = longs pay." pad
           right={<Seg label="Range" value={fRange} onChange={setFRange} options={[{ v: '1D', l: '24H' }, { v: '7D', l: '7D' }, { v: 'ALL', l: 'All' }]} />}>
-          <TSChart key={fRange} data={fRows} loading={!funding && !fErr ? 'Loading funding history…' : false} empty="No funding periods in this range." height={280} fmtX={day} fmtY={(v) => `${v.toFixed(4)}%`} fmtY2={(v) => `${v.toFixed(2)}%`} zero brush
+          <TSChart key={fRange} data={fRows} loading={!funding || fLoad ? (fErr ? 'Retrying funding history…' : 'Loading funding history…') : false} empty="No funding periods in this range." height={280} fmtX={day} fmtY={(v) => `${v.toFixed(4)}%`} fmtY2={(v) => `${v.toFixed(2)}%`} zero brush
             series={[{ key: 'rate', name: 'Rate / hour', kind: 'bar', color: UP, signColor: true }, { key: 'cum', name: 'Cumulative', kind: 'line', axis: 'right', color: PALETTE[0] }]} />
         </Panel>
         <Panel title="Trade vs mark premium" expandable tip="How far each candle's last trade closed above (+) or below (−) the mark price, in basis points." pad>
@@ -105,10 +105,10 @@ export function MarketDetail({ symbol }: { symbol: string }) {
       </div>
 
       <div className="grid g-3">
-        <Panel title="Liquidation map" expandable tip="Estimated liquidation prices of open positions from the largest scanned accounts, grouped into price bands. Longs liquidate below the mark (green), shorts above (red)." pad>
-          {liqmap?.ready && liqmap.rows.length ? (
+        <Panel title="Liquidation map" expandable tip="These levels are estimates, not a forecast: for each tracked open position we take Phoenix's liquidation price when it looks usable, otherwise entry × (1 −/+ 1/leverage + maintenance). Longs sit below the mark (green), shorts above (red). Only scanned accounts are included, so a quiet market may have no bars." pad>
+          {liqmap?.ready && liqmap.rows.some((r) => r.long || r.short) ? (
             <LiqLevels rows={liqmap.rows} mark={liqmap.mark} height={420} fmt={(v) => usd(v)} fmtPrice={price} />
-          ) : !liqmap || !liqmap.ready ? <Loader label="Mapping liquidation levels…" height={420} /> : <Empty>No tracked positions with liquidation prices in this market.</Empty>}
+          ) : !liqmap || !liqmap.ready ? <Loader label="Mapping liquidation levels…" height={420} /> : <Empty>No estimated liquidation levels for this market: none of the scanned accounts have an open position here, and there were no recent liquidations to plot.</Empty>}
         </Panel>
         <Panel title="Book balance" tip="Share of resting order value on the bid side versus the ask side, and liquidity within bands around the mid." pad>
           <Gauge value={imb} label="bid share of book" color={imb >= 50 ? UP : DOWN} />
