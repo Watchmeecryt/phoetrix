@@ -1,0 +1,414 @@
+import 'server-only';
+import { cached, extGet, peek, phoenixGet } from './cache';
+import { getMarkets } from './phoenix';
+import { VENUES, type VenueId } from '@/lib/venues';
+
+import type { BookMetrics, ComparePayload, FeeInfo, Lead, SharedMarket, VenueMarket, VenueSummary } from '@/lib/compareTypes';
+export type { BookMetrics, ComparePayload, FeeInfo, Lead, SharedMarket, VenueMarket, VenueSummary };
+
+const HL = 'https://api.hyperliquid.xyz/info';
+const LT = 'https://mainnet.zklighter.elliot.ai/api/v1';
+const EX = 'https://api.starknet.extended.exchange/api/v1';
+const RWA = new Set(['Stocks', 'ETF', 'Commodities']);
+const PRIORITY = ['BTC', 'ETH', 'SOL', 'HYPE'];
+
+const HL_FEES: FeeInfo = { makerBps: 1.5, takerBps: 4.5, source: 'Hyperliquid docs, base tier' };
+const LT_FEES: FeeInfo = { makerBps: 0, takerBps: 0, source: 'Lighter API (matches official docs, standard account)' };
+
+function canon(raw: string): string {
+  let s = raw.trim();
+  s = s.replace(/^(xyz:|cash:|flx:)/i, '');
+  s = s.replace(/[-_]?USD$/i, '');
+  s = s.toUpperCase();
+  if (s === 'XAU' || s === 'XAUUSD') return 'GOLD';
+  if (s === 'WTIOIL' || s === 'WTIUSD' || s === 'CL') return 'WTI';
+  return s;
+}
+
+function num(v: unknown): number {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+async function safe<T>(p: Promise<T>): Promise<T | null> {
+  try { return await p; } catch { return null; }
+}
+
+type Lvl = { px: number; qty: number };
+
+function bookMetrics(bids: Lvl[], asks: Lvl[]): BookMetrics | null {
+  if (!bids.length || !asks.length) return null;
+  bids = [...bids].sort((a, b) => b.px - a.px);
+  asks = [...asks].sort((a, b) => a.px - b.px);
+  const mid = (bids[0].px + asks[0].px) / 2;
+  if (!(mid > 0)) return null;
+  const spreadBps = ((asks[0].px - bids[0].px) / mid) * 10_000;
+  const depth = (bps: number) => {
+    const lo = mid * (1 - bps / 10_000);
+    const hi = mid * (1 + bps / 10_000);
+    let u = 0;
+    for (const l of bids) { if (l.px < lo) break; u += l.px * l.qty; }
+    for (const l of asks) { if (l.px > hi) break; u += l.px * l.qty; }
+    return u;
+  };
+  const slip = (notional: number) => {
+    let remain = notional;
+    let cost = 0;
+    let base = 0;
+    for (const l of asks) {
+      const level = l.px * l.qty;
+      const take = Math.min(remain, level);
+      cost += take;
+      base += take / l.px;
+      remain -= take;
+      if (remain <= 1e-6) break;
+    }
+    if (remain > 1e-6 || base <= 0) return null;
+    return ((cost / base - mid) / mid) * 10_000;
+  };
+  return { mid, spreadBps, depth10: depth(10), depth25: depth(25), depth50: depth(50), slip10k: slip(10_000), slip100k: slip(100_000), slip1m: slip(1_000_000) };
+}
+
+type Listed = { venue: VenueId; canon: string; native: string; mark: number; volume24h: number; oiUsd: number; fundingHourly: number | null; fundingYearly: number | null; fees: FeeInfo; isRwa: boolean; name?: string; logo?: string | null; sector?: string; extra?: Record<string, unknown> };
+
+async function loadPhoenix(): Promise<Listed[]> {
+  const rows = await getMarkets();
+  const out: Listed[] = [];
+  for (const m of rows) {
+    if (!(m.mark > 0)) continue;
+    const hourly = m.fundingHourly;
+    const yearly = m.fundingApr;
+    out.push({
+      venue: 'phoenix',
+      canon: canon(m.symbol),
+      native: m.symbol,
+      mark: m.mark,
+      volume24h: m.volume24h,
+      oiUsd: m.oiUsd,
+      fundingHourly: Number.isFinite(hourly) ? hourly : null,
+      fundingYearly: Number.isFinite(yearly) ? yearly : null,
+      fees: { makerBps: (m.makerFee ?? 0) * 10_000, takerBps: (m.takerFee ?? 0) * 10_000, source: 'Phoenix API' },
+      isRwa: RWA.has(m.sector),
+      name: m.name,
+      logo: m.logo,
+      sector: m.sector,
+    });
+  }
+  return out;
+}
+
+async function hlPost<T>(body: unknown): Promise<T> {
+  return extGet<T>(HL, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }, 20000);
+}
+
+async function loadHyperliquid(): Promise<Listed[]> {
+  return cached('compare:hl-board', 60_000, async () => {
+    const out: Listed[] = [];
+    const ingest = (universe: { name: string; isDelisted?: boolean }[], ctxs: { markPx?: string; funding?: string; openInterest?: string; dayNtlVlm?: string }[], prefix: string, rwa: boolean) => {
+      for (let i = 0; i < universe.length; i++) {
+        const u = universe[i];
+        if (!u || u.isDelisted) continue;
+        const c = ctxs[i] ?? {};
+        const mark = num(c.markPx);
+        if (!(mark > 0)) continue;
+        const native = prefix ? `${prefix}:${u.name}` : u.name;
+        const fund = c.funding != null ? num(c.funding) : null; // fraction per hour
+        const hourly = fund == null ? null : fund * 100;
+        out.push({
+          venue: 'hyperliquid',
+          canon: canon(native),
+          native,
+          mark,
+          volume24h: num(c.dayNtlVlm),
+          oiUsd: num(c.openInterest) * mark,
+          fundingHourly: hourly,
+          fundingYearly: hourly == null ? null : hourly * 24 * 365,
+          fees: HL_FEES,
+          isRwa: rwa,
+        });
+      }
+    };
+    const main = await hlPost<[ { universe: { name: string; isDelisted?: boolean }[] }, { markPx?: string; funding?: string; openInterest?: string; dayNtlVlm?: string }[] ]>({ type: 'metaAndAssetCtxs' });
+    if (Array.isArray(main) && main[0]?.universe && Array.isArray(main[1])) ingest(main[0].universe, main[1], '', false);
+    const dexs = await safe(hlPost<(null | { name?: string })[]>({ type: 'perpDexs' }));
+    for (const d of dexs ?? []) {
+      const name = d?.name?.trim();
+      if (!name) continue;
+      const piece = await safe(hlPost<[ { universe: { name: string; isDelisted?: boolean }[] }, { markPx?: string; funding?: string; openInterest?: string; dayNtlVlm?: string }[] ]>({ type: 'metaAndAssetCtxs', dex: name }));
+      if (Array.isArray(piece) && piece[0]?.universe && Array.isArray(piece[1])) ingest(piece[0].universe, piece[1], name, true);
+    }
+    return out;
+  });
+}
+
+type LtRow = {
+  symbol?: string; market_id?: number; mark_price?: string | number;
+  daily_quote_token_volume?: string | number; open_interest?: string | number;
+  maker_fee?: string | number; taker_fee?: string | number;
+  market_config?: { symbol?: string };
+};
+
+async function loadLighter(): Promise<Listed[]> {
+  return cached('compare:lt-board', 60_000, async () => {
+    const r = await extGet<{ order_book_details?: LtRow[] }>(`${LT}/orderBookDetails?filter=perp`);
+    const out: Listed[] = [];
+    for (const m of r.order_book_details ?? []) {
+      const native = String(m.symbol || m.market_config?.symbol || '');
+      const mark = num(m.mark_price);
+      if (!native || !(mark > 0)) continue;
+      const maker = num(m.maker_fee) * 10_000;
+      const taker = num(m.taker_fee) * 10_000;
+      const fees: FeeInfo = Number.isFinite(maker) || Number.isFinite(taker)
+        ? { makerBps: maker, takerBps: taker, source: 'Lighter API (matches official docs, standard account)' }
+        : LT_FEES;
+      out.push({
+        venue: 'lighter',
+        canon: canon(native),
+        native,
+        mark,
+        volume24h: num(m.daily_quote_token_volume),
+        oiUsd: num(m.open_interest) * mark,
+        fundingHourly: null,
+        fundingYearly: null,
+        fees,
+        isRwa: false,
+        extra: { marketId: m.market_id },
+      });
+    }
+    return out;
+  });
+}
+
+type ExMkt = {
+  name?: string; category?: string; isRfq?: boolean; status?: string;
+  marketStats?: { dailyVolume?: string | number; openInterest?: string | number; fundingRate?: string | number; lastPrice?: string | number; markPrice?: string | number };
+  tradingConfig?: { isRfq?: boolean };
+};
+
+async function loadExtended(): Promise<Listed[]> {
+  return cached('compare:ex-board', 60_000, async () => {
+    const r = await extGet<{ markets?: ExMkt[] } | ExMkt[]>(`${EX}/info/markets`);
+    const list = Array.isArray(r) ? r : (r.markets ?? []);
+    const out: Listed[] = [];
+    for (const m of list) {
+      const native = String(m.name ?? '');
+      const st = m.marketStats ?? {};
+      const mark = num(st.markPrice ?? st.lastPrice);
+      if (!native || !(mark > 0)) continue;
+      const isRfq = !!(m.isRfq || m.tradingConfig?.isRfq);
+      const cat = String(m.category ?? '');
+      const isRwa = /rwa|stock|equity|commodity|etf/i.test(cat);
+      // Skip dated/levered contracts so they do not collide with a spot-named share.
+      if (/_\d/.test(canon(native))) continue;
+      const fund = st.fundingRate != null ? num(st.fundingRate) : null; // fraction per hour
+      const hourly = fund == null ? null : fund * 100;
+      const fees: FeeInfo = {
+        makerBps: 0,
+        takerBps: isRwa ? 1.5 : 3.5,
+        source: 'Extended docs, tier 1',
+      };
+      out.push({
+        venue: 'extended',
+        canon: canon(native),
+        native,
+        mark,
+        volume24h: num(st.dailyVolume),
+        oiUsd: num(st.openInterest),
+        fundingHourly: hourly,
+        fundingYearly: hourly == null ? null : hourly * 24 * 365,
+        fees,
+        isRwa,
+        extra: { isRfq },
+      });
+    }
+    return out;
+  });
+}
+
+async function bookPhoenix(symbol: string): Promise<BookMetrics | null> {
+  return cached(`compare-book:phoenix:${symbol}`, 8_000, async () => {
+    const r = await phoenixGet<{ bids: [number, number][]; asks: [number, number][] }>(`/v1/view/orderbook/${encodeURIComponent(symbol)}`);
+    const bids = (r.bids ?? []).map(([px, qty]) => ({ px, qty }));
+    const asks = (r.asks ?? []).map(([px, qty]) => ({ px, qty }));
+    return bookMetrics(bids, asks);
+  });
+}
+
+async function bookHl(coin: string): Promise<BookMetrics | null> {
+  return cached(`compare-book:hl:${coin}`, 8_000, async () => {
+    const r = await hlPost<{ levels?: [{ px: string; sz: string }[], { px: string; sz: string }[]] }>({ type: 'l2Book', coin });
+    const bids = (r.levels?.[0] ?? []).map((l) => ({ px: num(l.px), qty: num(l.sz) }));
+    const asks = (r.levels?.[1] ?? []).map((l) => ({ px: num(l.px), qty: num(l.sz) }));
+    return bookMetrics(bids, asks);
+  });
+}
+
+async function bookLighter(marketId: number): Promise<BookMetrics | null> {
+  return cached(`compare-book:lt:${marketId}`, 8_000, async () => {
+    const r = await extGet<{ bids?: { price: string; remaining_base_amount: string }[]; asks?: { price: string; remaining_base_amount: string }[] }>(`${LT}/orderBookOrders?market_id=${marketId}&limit=250`);
+    const agg = (side: { price: string; remaining_base_amount: string }[] | undefined) => {
+      const m = new Map<number, number>();
+      for (const o of side ?? []) {
+        const px = num(o.price), qty = num(o.remaining_base_amount);
+        if (px > 0 && qty > 0) m.set(px, (m.get(px) ?? 0) + qty);
+      }
+      return [...m.entries()].map(([px, qty]) => ({ px, qty }));
+    };
+    return bookMetrics(agg(r.bids), agg(r.asks));
+  });
+}
+
+async function bookExtended(native: string): Promise<BookMetrics | null> {
+  return cached(`compare-book:ex:${native}`, 8_000, async () => {
+    const r = await extGet<{ bid?: { price: string | number; qty: string | number }[]; ask?: { price: string | number; qty: string | number }[] }>(`${EX}/info/markets/${encodeURIComponent(native)}/orderbook`);
+    const bids = (r.bid ?? []).map((l) => ({ px: num(l.price), qty: num(l.qty) }));
+    const asks = (r.ask ?? []).map((l) => ({ px: num(l.price), qty: num(l.qty) }));
+    return bookMetrics(bids, asks);
+  });
+}
+
+async function fundingLighter(marketId: number): Promise<{ hourly: number; yearly: number } | null> {
+  return cached(`compare-fund:lt:${marketId}`, 60_000, async () => {
+    const end = Date.now();
+    const start = end - 8 * 3600_000;
+    const r = await extGet<{ fundings?: { rate?: string; timestamp?: number }[] }>(`${LT}/fundings?market_id=${marketId}&resolution=1h&start_timestamp=${start}&end_timestamp=${end}&count_back=8`);
+    const last = (r.fundings ?? []).at(-1);
+    if (!last || last.rate == null) return null;
+    const hourly = num(last.rate); // percent per hour
+    if (!Number.isFinite(hourly)) return null;
+    return { hourly, yearly: hourly * 24 * 365 };
+  });
+}
+
+function summarise(list: Listed[]): VenueSummary | null {
+  if (!list.length) return null;
+  const venue = list[0].venue;
+  const rwaKnown = list.some((m) => m.isRwa) || venue === 'phoenix' || venue === 'hyperliquid' || venue === 'extended';
+  return {
+    venue,
+    volume24h: list.reduce((s, m) => s + m.volume24h, 0),
+    oiUsd: list.reduce((s, m) => s + m.oiUsd, 0),
+    marketCount: list.length,
+    rwaCount: rwaKnown ? list.filter((m) => m.isRwa).length : null,
+    fees: list[0].fees,
+  };
+}
+
+function buildLeads(rows: VenueMarket[]): Lead[] {
+  const leads: Lead[] = [];
+  const pickMax = (metric: string, key: (r: VenueMarket) => number | null | undefined, fmt: (n: number, r: VenueMarket) => string) => {
+    let best: VenueMarket | null = null;
+    let val = -Infinity;
+    for (const r of rows) {
+      const v = key(r);
+      if (v == null || !Number.isFinite(v)) continue;
+      if (v > val) { val = v; best = r; }
+    }
+    if (best) leads.push({ metric, venue: best.venue, value: fmt(val, best), detail: best.native });
+  };
+  const pickMin = (metric: string, key: (r: VenueMarket) => number | null | undefined, fmt: (n: number, r: VenueMarket) => string) => {
+    let best: VenueMarket | null = null;
+    let val = Infinity;
+    for (const r of rows) {
+      const v = key(r);
+      if (v == null || !Number.isFinite(v)) continue;
+      if (v < val) { val = v; best = r; }
+    }
+    if (best) leads.push({ metric, venue: best.venue, value: fmt(val, best), detail: best.native });
+  };
+  const usdShort = (n: number) => {
+    const a = Math.abs(n);
+    if (a >= 1e12) return `$${(a / 1e12).toFixed(2)}T`;
+    if (a >= 1e9) return `$${(a / 1e9).toFixed(2)}B`;
+    if (a >= 1e6) return `$${(a / 1e6).toFixed(2)}M`;
+    if (a >= 1e3) return `$${(a / 1e3).toFixed(2)}K`;
+    return `$${a.toFixed(2)}`;
+  };
+  pickMax('Volume', (r) => r.volume24h, (n) => usdShort(n));
+  pickMax('Open interest', (r) => r.oiUsd, (n) => usdShort(n));
+  pickMin('Tightest spread', (r) => r.book?.spreadBps, (n) => `${n.toFixed(2)} bps`);
+  pickMax('Deepest ±25 bps', (r) => r.book?.depth25, (n) => usdShort(n));
+  pickMin('Cheapest $100k', (r) => {
+    if (r.book?.slip100k == null) return null;
+    return 100_000 * (r.fees.takerBps + r.book.slip100k) / 10_000;
+  }, (n) => usdShort(n));
+  pickMin('Cheapest funding (longs)', (r) => r.fundingHourly, (n) => `${n.toFixed(4)}%/h`);
+  return leads;
+}
+
+export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
+  const want = canon(symbol || 'BTC');
+  return cached(`compare:${want}`, 20_000, async () => {
+    const packs = await Promise.all([
+      safe(loadPhoenix()),
+      safe(loadHyperliquid()),
+      safe(loadLighter()),
+      safe(loadExtended()),
+    ]);
+    const all = packs.flatMap((p) => p ?? []);
+    const byCanon = new Map<string, Listed[]>();
+    for (const m of all) {
+      const arr = byCanon.get(m.canon) ?? [];
+      arr.push(m);
+      byCanon.set(m.canon, arr);
+    }
+    const logos = new Map<string, { name?: string; logo?: string | null; sector?: string }>();
+    for (const m of packs[0] ?? []) logos.set(m.canon, { name: m.name, logo: m.logo, sector: m.sector });
+
+    const shared: SharedMarket[] = [];
+    for (const [sym, list] of byCanon) {
+      const venues = [...new Set(list.map((x) => x.venue))];
+      if (venues.length < 2) continue;
+      shared.push({ symbol: sym, ...(logos.get(sym) ?? {}), venues });
+    }
+    shared.sort((a, b) => {
+      const ia = PRIORITY.indexOf(a.symbol), ib = PRIORITY.indexOf(b.symbol);
+      if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      const va = (byCanon.get(a.symbol) ?? []).reduce((s, m) => s + m.volume24h, 0);
+      const vb = (byCanon.get(b.symbol) ?? []).reduce((s, m) => s + m.volume24h, 0);
+      return vb - va;
+    });
+
+    const selected = byCanon.has(want) && (byCanon.get(want)?.length ?? 0) >= 1 ? want : (shared[0]?.symbol ?? want);
+    const picks = byCanon.get(selected) ?? [];
+
+    const rows: VenueMarket[] = [];
+    for (const m of picks) {
+      let book: BookMetrics | null = null;
+      let fundingHourly = m.fundingHourly;
+      let fundingYearly = m.fundingYearly;
+      if (m.venue === 'phoenix') book = await safe(bookPhoenix(m.native));
+      else if (m.venue === 'hyperliquid') book = await safe(bookHl(m.native));
+      else if (m.venue === 'lighter') {
+        const id = num(m.extra?.marketId);
+        if (id) {
+          book = await safe(bookLighter(id));
+          const f = await safe(fundingLighter(id));
+          if (f) { fundingHourly = f.hourly; fundingYearly = f.yearly; }
+        }
+      } else if (m.venue === 'extended') {
+        if (!m.extra?.isRfq) book = await safe(bookExtended(m.native));
+      }
+      rows.push({
+        venue: m.venue,
+        native: m.native,
+        mark: m.mark,
+        volume24h: m.volume24h,
+        oiUsd: m.oiUsd,
+        fundingHourly,
+        fundingYearly,
+        fees: m.fees,
+        book,
+      });
+    }
+
+    const venues = packs.map((p) => (p ? summarise(p) : null)).filter((v): v is VenueSummary => !!v);
+    return { at: Date.now(), venues, markets: shared, selected, rows, leads: buildLeads(rows) };
+  });
+}
+
+export function peekCompare(symbol = 'BTC') {
+  return peek<ComparePayload>(`compare:${canon(symbol)}`)?.value ?? null;
+}
+
+export { VENUES };

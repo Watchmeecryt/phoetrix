@@ -1,6 +1,6 @@
 import 'server-only';
 import { cached, phoenixGet } from './cache';
-import { getMarkets, getVolumeInternals, loadLeadersPublic } from './phoenix';
+import { getCandles, getMarkets, getVolumeInternals, loadLeadersPublic } from './phoenix';
 
 type Pt = { t: number; v: number };
 const DAY = 86400_000;
@@ -45,36 +45,92 @@ export async function getLlama() {
   };
 }
 
-/** 24h realised volatility per market and the return correlation of the biggest markets, from hourly closes. */
+/** 24h realised volatility and 8×8 return correlation from synchronized 5-minute log returns. */
 export async function getAnalytics() {
-  return cached('analytics', 60_000, async () => {
-    const [{ closes }, markets] = [getVolumeInternals(), await getMarkets()];
-    const rets = new Map<string, number[]>();
-    for (const [s, c] of closes) {
-      const r: number[] = [];
-      for (let i = 1; i < c.length; i++) if (c[i - 1] > 0 && c[i] > 0) r.push(Math.log(c[i] / c[i - 1]));
-      if (r.length >= 12) rets.set(s, r.slice(-24));
+  return cached('analytics', 3 * 60_000, async () => {
+    const markets = await getMarkets();
+    const listed = markets.filter((m) => m.mark > 0 && m.volume24h > 0).sort((a, b) => b.volume24h - a.volume24h);
+    const RWA = new Set(['Stocks', 'ETF', 'Commodities']);
+    const crypto = listed.filter((m) => !RWA.has(m.sector));
+    const stocks = listed.filter((m) => RWA.has(m.sector));
+    const top8 = listed.slice(0, 8);
+    const mix: typeof listed = [];
+    for (const m of crypto.slice(0, 5)) mix.push(m);
+    for (const m of stocks.slice(0, 3)) if (!mix.some((x) => x.symbol === m.symbol)) mix.push(m);
+    for (const m of listed) {
+      if (mix.length >= 8) break;
+      if (!mix.some((x) => x.symbol === m.symbol)) mix.push(m);
     }
+    const needed = [...new Set([...top8, ...mix].map((m) => m.symbol))];
+    const bars = new Map<string, { t: number; c: number }[]>();
+    let i = 0;
+    await Promise.all(Array.from({ length: 2 }, async () => {
+      while (i < needed.length) {
+        const s = needed[i++];
+        try {
+          const cs = await getCandles(s, '5m', 600);
+          bars.set(s, cs.filter((c) => c.c > 0).map((c) => ({ t: c.t, c: c.c })).sort((a, b) => a.t - b.t));
+        } catch { /* skip a market that fails; do not invent data */ }
+      }
+    }));
+
+    const now = Date.now();
+    const DAY = 86_400_000;
+    const perYear = Math.sqrt(365 * 24 * 12);
     const sd = (a: number[]) => {
+      if (a.length < 8) return null;
       const m = a.reduce((s, x) => s + x, 0) / a.length;
       return Math.sqrt(a.reduce((s, x) => s + (x - m) ** 2, 0) / Math.max(1, a.length - 1));
     };
-    const byVol = markets.filter((m) => m.volume24h > 0 && rets.has(m.symbol));
-    const vol = byVol
-      .slice(0, 30)
-      .map((m) => ({ symbol: m.symbol, logo: m.logo, rv: sd(rets.get(m.symbol)!) * Math.sqrt(24 * 365) * 100, change24h: m.change24h, volume24h: m.volume24h }))
-      .sort((a, b) => b.rv - a.rv);
-    const top = markets.filter((m) => rets.has(m.symbol)).sort((a, b) => b.oiUsd - a.oiUsd).slice(0, 10).map((m) => m.symbol);
-    const corr = (a: number[], b: number[]) => {
-      const n = Math.min(a.length, b.length);
-      const x = a.slice(-n), y = b.slice(-n);
-      const mx = x.reduce((s, v) => s + v, 0) / n, my = y.reduce((s, v) => s + v, 0) / n;
+    const retsIn = (pts: { t: number; c: number }[], from: number, to: number) => {
+      const w = pts.filter((p) => p.t >= from && p.t <= to);
+      const r: number[] = [];
+      for (let j = 1; j < w.length; j++) r.push(Math.log(w[j].c / w[j - 1].c));
+      return r;
+    };
+    const vol = top8.map((m) => {
+      const pts = bars.get(m.symbol) ?? [];
+      const cur = sd(retsIn(pts, now - DAY, now));
+      const prev = sd(retsIn(pts, now - 2 * DAY, now - DAY));
+      const rv = cur == null ? null : cur * perYear * 100;
+      const prevRv = prev == null ? null : prev * perYear * 100;
+      return {
+        symbol: m.symbol,
+        logo: m.logo,
+        rv: rv ?? 0,
+        rvChange: rv != null && prevRv != null ? rv - prevRv : null,
+        change24h: m.change24h,
+        volume24h: m.volume24h,
+      };
+    }).filter((v) => v.rv > 0).sort((a, b) => b.rv - a.rv);
+
+    const symbols = mix.map((m) => m.symbol).filter((s) => (bars.get(s)?.length ?? 0) > 20);
+    const maps = symbols.map((s) => {
+      const m = new Map<number, number>();
+      for (const p of bars.get(s) ?? []) if (p.t >= now - DAY - 5 * 60_000) m.set(p.t, p.c);
+      return m;
+    });
+    const seed = maps[0] ? [...maps[0].keys()] : [];
+    const times = seed.filter((t) => t >= now - DAY && maps.every((m) => m.has(t))).sort((a, b) => a - b);
+    const series: number[][] = symbols.map(() => []);
+    for (let t = 1; t < times.length; t++) {
+      for (let j = 0; j < symbols.length; j++) {
+        const a = maps[j].get(times[t - 1])!;
+        const b = maps[j].get(times[t])!;
+        series[j].push(Math.log(b / a));
+      }
+    }
+    const corrFn = (a: number[], b: number[]) => {
+      const n = a.length;
+      if (n < 8) return 0;
+      const mx = a.reduce((s, v) => s + v, 0) / n;
+      const my = b.reduce((s, v) => s + v, 0) / n;
       let num = 0, dx = 0, dy = 0;
-      for (let i = 0; i < n; i++) { num += (x[i] - mx) * (y[i] - my); dx += (x[i] - mx) ** 2; dy += (y[i] - my) ** 2; }
+      for (let k = 0; k < n; k++) { num += (a[k] - mx) * (b[k] - my); dx += (a[k] - mx) ** 2; dy += (b[k] - my) ** 2; }
       return dx && dy ? num / Math.sqrt(dx * dy) : 0;
     };
-    const matrix = top.map((a) => top.map((b) => (a === b ? 1 : corr(rets.get(a)!, rets.get(b)!))));
-    return { vol, corr: { symbols: top, matrix } };
+    const matrix = series.map((a, i) => series.map((b, j) => (i === j ? 1 : corrFn(a, b))));
+    return { vol, corr: { symbols, matrix } };
   });
 }
 

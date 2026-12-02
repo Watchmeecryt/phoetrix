@@ -3,9 +3,10 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  IBuilding, ICollapse, IDrop, IFees, IFunding, IGlobe, ILayers, ILive, IMarkets, IMenu, IMoon, IOverview, ISearch, IShield, ISun, ITrophy, IUser, IVersus,
+  IBuilding, ICollapse, ICompare, IDrop, IFees, IFunding, IGlobe, ILayers, ILive, IMarkets, IMenu, IOverview, ISearch, IShield, ITrophy, IUser, IVersus,
 } from './icons';
 import { Ticker } from './Ticker';
+import { ThemeToggle } from './ThemeToggle';
 import { WalletProvider } from './Wallet';
 import type { MarketRow } from '@/lib/types';
 
@@ -13,8 +14,9 @@ export const NAV_GROUPS = [
   {
     label: 'Markets',
     items: [
-      { href: '/', label: 'Overview', icon: IOverview },
+      { href: '/dashboard', label: 'Overview', icon: IOverview },
       { href: '/markets', label: 'Perp markets', icon: IMarkets },
+      { href: '/compare', label: 'Compare exchanges', icon: ICompare },
       { href: '/rwa', label: 'Stocks & commodities', icon: IBuilding },
       { href: '/funding', label: 'Funding & carry', icon: IFunding },
       { href: '/open-interest', label: 'Open interest', icon: ILayers },
@@ -53,21 +55,6 @@ function title(path: string) {
   return NAV.find((n) => isOn(n.href, path))?.label ?? 'Phoetrix';
 }
 
-function ThemeToggle() {
-  const [theme, setTheme] = useState<'dark' | 'light'>('dark');
-  useEffect(() => setTheme((document.documentElement.dataset.theme as 'dark' | 'light') || 'dark'), []);
-  const flip = () => {
-    const next = theme === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
-    localStorage.setItem('pt-theme', next);
-    setTheme(next);
-  };
-  return (
-    <button type="button" className="btn icon" onClick={flip} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} title="Theme">
-      {theme === 'dark' ? <ISun /> : <IMoon />}
-    </button>
-  );
-}
 
 /* ---------------- Command palette (⌘K / Ctrl+K) ---------------- */
 
@@ -151,6 +138,11 @@ function Palette({ open, onClose }: { open: boolean; onClose: () => void }) {
 
 export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname() || '/';
+  if (path === '/') return <>{children}</>;
+  return <AppShell path={path}>{children}</AppShell>;
+}
+
+function AppShell({ children, path }: { children: ReactNode; path: string }) {
   const [drawer, setDrawer] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [pal, setPal] = useState(false);

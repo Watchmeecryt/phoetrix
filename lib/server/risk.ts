@@ -239,6 +239,10 @@ export function getScanSummary() {
   }
   const longOi = open.reduce((s, a) => s + a.long, 0);
   const shortOi = open.reduce((s, a) => s + a.short, 0);
+  const universe = snap.accts;
+  const inProfit = universe.filter((a) => a.upnl > 0).length;
+  const inLoss = universe.filter((a) => a.upnl < 0).length;
+  const equity = universe.reduce((s, a) => s + Math.max(0, a.equity), 0);
   return {
     ready: true as const,
     at: snap.at,
@@ -248,6 +252,9 @@ export function getScanSummary() {
     shortOi,
     longPositions: snap.positions.filter((p) => p.side === 'long').length,
     shortPositions: snap.positions.filter((p) => p.side === 'short').length,
+    inProfit,
+    inLoss,
+    equity,
     lev,
     byExposure: [...open].sort((a, b) => b.exposure - a.exposure).slice(0, 10),
     byUpnl: [...open].sort((a, b) => b.upnl - a.upnl).slice(0, 10),

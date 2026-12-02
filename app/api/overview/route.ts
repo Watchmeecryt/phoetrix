@@ -23,7 +23,7 @@ export async function GET() {
         llama,
         traders,
         analytics,
-        scan: scan.ready ? { ready: true, longOi: scan.longOi, shortOi: scan.shortOi, longPositions: scan.longPositions, shortPositions: scan.shortPositions, openAccounts: scan.openAccounts, scanned: scan.scanned } : { ready: false },
+        scan: scan.ready ? { ready: true, longOi: scan.longOi, shortOi: scan.shortOi, longPositions: scan.longPositions, shortPositions: scan.shortPositions, openAccounts: scan.openAccounts, scanned: scan.scanned, inProfit: scan.inProfit, inLoss: scan.inLoss, equity: scan.equity } : { ready: false },
         liq: { ready: liq.ready, total: liq.total, count: liq.count, longs: liq.longs, shorts: liq.shorts },
         flows: { ready: flows.ready, buy: flows.buy, sell: flows.sell, trades: flows.trades, hourly: flows.hourly },
       },

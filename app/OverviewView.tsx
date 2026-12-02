@@ -2,7 +2,7 @@
 import { Loader } from '@/components/Brand';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { CatBars, Donut, PALETTE, Spark, TSChart, UP, DOWN } from '@/components/Chart';
+import { Donut, PALETTE, Spark, TSChart, UP, DOWN } from '@/components/Chart';
 import { CountUp } from '@/components/CountUp';
 import { Kpi, Panel, RANGES, Seg, Skeleton, Switch, Sym, inRange, type Range } from '@/components/ui';
 import { useApi } from '@/components/useApi';
@@ -19,8 +19,8 @@ export type Overview = {
   stats: { t: number; volume: number; oi: number }[];
   llama: { tvl: Pt[]; fees: Pt[]; tvlNow: number | null; feesAll: number; fees1d: number | null; fees7d: number; fees30d: number };
   traders: null | { accounts: number; equity: number; active1d: number; active7d: number; active30d: number; inProfit7d: number; inLoss7d: number; inProfitAll: number; inLossAll: number; volume7d: Top[]; pnl7d: Top[] };
-  analytics: null | { vol: { symbol: string; logo: string | null; rv: number; change24h: number; volume24h: number }[]; corr: { symbols: string[]; matrix: number[][] } };
-  scan: { ready: boolean; longOi?: number; shortOi?: number; longPositions?: number; shortPositions?: number; openAccounts?: number; scanned?: number };
+  analytics: null | { vol: { symbol: string; logo: string | null; rv: number; rvChange: number | null; change24h: number; volume24h: number }[]; corr: { symbols: string[]; matrix: number[][] } };
+  scan: { ready: boolean; longOi?: number; shortOi?: number; longPositions?: number; shortPositions?: number; openAccounts?: number; scanned?: number; inProfit?: number; inLoss?: number; equity?: number };
   liq: { ready: boolean; total: number; count: number; longs: number; shorts: number };
   flows: { ready: boolean; buy: number; sell: number; trades: number; hourly: { t: number; buy: number; sell: number; trades: number }[] };
 };
@@ -71,7 +71,7 @@ export function OverviewView() {
         <Kpi label="Volume since launch" tip="Sum of Phoenix's daily exchange volume since 18 Nov 2025." value={<CountUp value={cumVol} format={(v) => usd(v)} />} sub={`${data.stats.length} days of trading`} />
         <Kpi label="Fees all-time" tip="Trading fees Phoenix Perps has collected, from DefiLlama's daily fee data." value={<CountUp value={data.llama.feesAll} format={(v) => usd(v)} />} sub={`${usd(data.llama.fees7d)} in the last 7 days`} />
         <Kpi label="Accounts" tip="Phoenix trader accounts on the public leaderboard; active means traded in the last 7 days." value={t ? <CountUp value={t.accounts} format={(v) => num(Math.round(v), 0)} /> : '…'} sub={t ? `${num(t.active7d, 0)} active this week` : 'loading'} />
-        <Kpi label="Long / short OI" tip="Open position value held long versus short, from a scan of the largest Phoenix accounts." value={data.scan.ready ? <><span className="up">{usd(longOi)}</span> / <span className="down">{usd(shortOi)}</span></> : 'scanning…'} sub={data.scan.ready ? `${num(data.scan.openAccounts ?? 0, 0)} accounts with positions` : ' '} />
+        <Kpi className="stack-oi" label="Long / short OI" tip="Open position value held long versus short, from a scan of the largest Phoenix accounts." value={data.scan.ready ? <><span className="up">{usd(longOi)}</span><span className="down">{usd(shortOi)}</span></> : 'scanning…'} sub={data.scan.ready ? `${num(data.scan.openAccounts ?? 0, 0)} accounts with positions` : ' '} />
         <Kpi label="24h liquidations" tip="Value of positions closed by Phoenix's liquidation instruction in the last 24 hours." value={<CountUp value={data.liq.total} format={(v) => usd(v)} />} sub={`${data.liq.count} liquidation fills`} />
         <Kpi label="Top pair" tip="The market with the most volume in the last 24 hours." value={top ? top.symbol : '—'} sub={top ? `${usd(top.volume24h)} traded` : ''} />
         <Kpi label="Best 24h" tip="The market whose price rose the most over 24 hours." value={best ? best.symbol : '—'} sub={best ? <><span className="up">{pct(best.change24h, 1)}</span> · {price(best.mark)}</> : ''} />
@@ -95,25 +95,41 @@ export function OverviewView() {
         </Panel>
       </div>
 
-      <div className="grid g-3">
-        <Panel title="Taker flow · 24h" note={data.flows.ready ? `${usd(data.flows.buy)} bought · ${usd(data.flows.sell)} sold · ${num(data.flows.trades, 0)} trades` : 'loading the last 24h of fills…'}
-          tip="Every Phoenix fill in the last 24 hours, split by whether the taker bought (green, up) or sold (red, down), per hour. The line is the trade count." expandable pad>
-          <TSChart data={flow} height={300} fmtX={hour} fmtY={(v) => usd(Math.abs(v))} fmtY2={(v) => num(v, 0)} zero
-            series={[{ key: 'buy', name: 'Taker buys', kind: 'bar', color: UP, stack: 'f' }, { key: 'sell', name: 'Taker sells', kind: 'bar', color: DOWN, stack: 'f' }, { key: 'trades', name: 'Trades', kind: 'line', axis: 'right', color: PALETTE[0] }]} />
+      <div className="grid g-2">
+        <Panel title="Taker flow · 24h" note={data.flows.ready ? `${num(data.flows.trades, 0)} trades` : 'loading the last 24h of fills…'}
+          tip="Buy versus sell notional from the recent Phoenix fills feed: the taker side of each trade in the last 24 hours." expandable pad
+          right={<Link href="/liquidations" className="btn">Liquidations</Link>}>
+          {data.flows.ready ? (
+            <>
+              <div className="split-bar" aria-hidden>
+                <div className="buy" style={{ width: `${(data.flows.buy / Math.max(1, data.flows.buy + data.flows.sell)) * 100}%` }} />
+                <div className="sell" style={{ width: `${(data.flows.sell / Math.max(1, data.flows.buy + data.flows.sell)) * 100}%` }} />
+              </div>
+              <div className="stat-pair" style={{ marginTop: 12 }}>
+                <div><div className="l">Buy notional</div><div className="v up">{usd(data.flows.buy)}</div></div>
+                <div><div className="l">Sell notional</div><div className="v down">{usd(data.flows.sell)}</div></div>
+              </div>
+              <TSChart data={flow} height={200} fmtX={hour} fmtY={(v) => usd(Math.abs(v))} fmtY2={(v) => num(v, 0)} zero
+                series={[{ key: 'buy', name: 'Taker buys', kind: 'bar', color: UP, stack: 'f' }, { key: 'sell', name: 'Taker sells', kind: 'bar', color: DOWN, stack: 'f' }]} />
+            </>
+          ) : <Loader label="Loading the last 24h of fills…" height={260} />}
         </Panel>
-        <Panel title="Trader profitability · 7d" tip="Of accounts that traded in the last 7 days, how many are up versus down over those 7 days." pad>
-          {t ? (
-            <Donut height={220} fmt={(v) => num(v, 0)} center={pct((t.inProfit7d / Math.max(1, t.inProfit7d + t.inLoss7d)) * 100, 0, false)} sub="in profit"
-              data={[{ name: 'In profit', value: t.inProfit7d, color: UP }, { name: 'In loss', value: t.inLoss7d, color: DOWN }]} />
-          ) : <Skeleton rows={5} />}
-          {t ? (
-            <div className="stat-pair" style={{ marginTop: 12 }}>
-              <div><div className="l">Active 24h</div><div className="v">{num(t.active1d, 0)}</div></div>
-              <div><div className="l">Active 30d</div><div className="v">{num(t.active30d, 0)}</div></div>
-              <div><div className="l">Profitable all-time</div><div className="v up">{num(t.inProfitAll, 0)}</div></div>
-              <div><div className="l">Losing all-time</div><div className="v down">{num(t.inLossAll, 0)}</div></div>
-            </div>
-          ) : null}
+        <Panel title="Trader profitability" tip="Share of scanned Phoenix accounts currently in profit versus at a loss, from their open unrealised PnL, plus how open interest splits by side." pad expandable>
+          {data.scan.ready ? (
+            <>
+              <div className="split-bar" aria-hidden>
+                <div className="buy" style={{ width: `${((data.scan.inProfit ?? 0) / Math.max(1, (data.scan.inProfit ?? 0) + (data.scan.inLoss ?? 0))) * 100}%` }} />
+                <div className="sell" style={{ width: `${((data.scan.inLoss ?? 0) / Math.max(1, (data.scan.inProfit ?? 0) + (data.scan.inLoss ?? 0))) * 100}%` }} />
+              </div>
+              <p className="panel-caption">{num(data.scan.inProfit ?? 0, 0)} of {num(data.scan.scanned ?? 0, 0)} accounts in profit, total equity {usd(data.scan.equity ?? 0)}</p>
+              <div className="stat-pair" style={{ marginTop: 12 }}>
+                <div><div className="l">Long OI</div><div className="v up">{usd(longOi)}</div></div>
+                <div><div className="l">Short OI</div><div className="v down">{usd(shortOi)}</div></div>
+                <div><div className="l">Open longs</div><div className="v up">{num(data.scan.longPositions ?? 0, 0)}</div></div>
+                <div><div className="l">Open shorts</div><div className="v down">{num(data.scan.shortPositions ?? 0, 0)}</div></div>
+              </div>
+            </>
+          ) : <Loader label="Scanning accounts…" height={260} />}
         </Panel>
       </div>
 
@@ -174,26 +190,40 @@ export function OverviewView() {
       </div>
 
       <div className="grid g-2">
-        <Panel title="Realised volatility · 24h" tip="Annualised standard deviation of the last 24 hourly price moves per market. Higher means choppier." pad expandable>
+        <Panel title="Realised volatility · 24h" note="top 8 by volume · annualised from 5-minute log returns" tip="Annualised 24-hour realised volatility from 5-minute log returns for the eight busiest markets. The change column is this 24 hours versus the 24 hours before that." pad expandable>
           {data.analytics?.vol.length ? (
-            <CatBars height={300} fmt={(v) => `${v.toFixed(0)}%`} data={data.analytics.vol.slice(0, 20).map((v) => ({ name: v.symbol, value: v.rv }))} colorBy={(_, i) => (i < 3 ? PALETTE[0] : PALETTE[1])} />
-          ) : <div className="empty" style={{ height: 300 }}>Loading hourly closes…</div>}
+            <div className="rv-list">
+              <div className="rv-row head"><span /><span>Market</span><span>Vol</span><span className="r">Ann.</span><span className="r">24h</span></div>
+              {data.analytics.vol.slice(0, 8).map((v) => {
+                const max = data.analytics!.vol[0]?.rv || 1;
+                return (
+                  <Link key={v.symbol} href={`/markets/${v.symbol}`} className="rv-row">
+                    <Sym symbol={v.symbol} logo={v.logo} />
+                    <span className="rv-name">{v.symbol}</span>
+                    <span className="rv-track" aria-hidden><span className="rv-bar" style={{ width: `${(v.rv / max) * 100}%` }} /></span>
+                    <span className="r mono">{v.rv.toFixed(1)}%</span>
+                    <span className={`r mono ${v.rvChange == null ? 'muted' : v.rvChange >= 0 ? 'up' : 'down'}`}>{v.rvChange == null ? '—' : `${v.rvChange >= 0 ? '+' : ''}${v.rvChange.toFixed(1)}`}</span>
+                  </Link>
+                );
+              })}
+            </div>
+          ) : <Loader label="Loading 5-minute closes…" height={300} />}
         </Panel>
-        <Panel title="Correlation · 24h" note="top 10 markets by OI" tip="How closely each pair of markets moved together hour by hour over the last day: 1 = in lockstep, 0 = unrelated, −1 = opposite." pad expandable>
+        <Panel title="Return correlation · 24h" note="8 markets · crypto and stocks" tip="How closely two markets move together. 1 = move together, 0 = unrelated, -1 = opposite." pad expandable>
           {corr?.symbols.length ? (
             <div className="tbl-wrap">
-              <div className="matrix" style={{ gridTemplateColumns: `64px repeat(${corr.symbols.length}, minmax(38px, 1fr))`, minWidth: 480 }}>
+              <div className="matrix" style={{ gridTemplateColumns: `64px repeat(${corr.symbols.length}, minmax(36px, 1fr))`, minWidth: 420 }}>
                 <div />
                 {corr.symbols.map((s) => <div key={s} className="h">{s}</div>)}
                 {corr.symbols.map((a, i) => [
                   <div key={a} className="h" style={{ justifyContent: 'flex-start' }}>{a}</div>,
                   ...corr.matrix[i].map((v, j) => (
-                    <div key={a + j} style={{ background: heatColor(v, 1), color: '#fff' }} title={`${a} / ${corr.symbols[j]}: ${v.toFixed(2)}`}>{v.toFixed(2)}</div>
+                    <div key={a + j} style={{ background: heatColor(v, 1), color: '#fff' }} title={`${a} / ${corr.symbols[j]}: ${v.toFixed(2)}. How closely two markets move together. 1 = move together, 0 = unrelated, -1 = opposite.`}>{v.toFixed(2)}</div>
                   )),
                 ])}
               </div>
             </div>
-          ) : <div className="empty" style={{ height: 300 }}>Loading hourly closes…</div>}
+          ) : <Loader label="Loading 5-minute closes…" height={300} />}
         </Panel>
       </div>
 

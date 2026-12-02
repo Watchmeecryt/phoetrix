@@ -91,9 +91,9 @@ export function cumulate<T extends Record<string, number>>(rows: T[], keys: stri
   });
 }
 
-export function Kpi({ label, value, sub, tip }: { label: string; value: ReactNode; sub?: ReactNode; tip?: string }) {
+export function Kpi({ label, value, sub, tip, className }: { label: string; value: ReactNode; sub?: ReactNode; tip?: string; className?: string }) {
   return (
-    <div className="kpi">
+    <div className={className ? `kpi ${className}` : 'kpi'}>
       <div className="l">{label}{tip ? <Tip text={tip} /> : null}</div>
       <div className="v">{value}</div>
       {sub ? <div className="s">{sub}</div> : null}

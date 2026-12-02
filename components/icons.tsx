@@ -25,3 +25,4 @@ export const IExpand = (p: P) => (<svg {...base} {...p}><path d="M4 9V4h5M20 9V4
 export const ICamera = (p: P) => (<svg {...base} {...p}><path d="M3 8h4l2-3h6l2 3h4v12H3z" /><circle cx="12" cy="14" r="3.6" /></svg>);
 export const IOverview = (p: P) => (<svg {...base} {...p}><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z" /></svg>);
 export const IRefresh = (p: P) => (<svg {...base} {...p}><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg>);
+export const ICompare = (p: P) => (<svg {...base} {...p}><path d="M4 20V9h4v11zM10 20V4h4v16zM16 20v-7h4v7z" /></svg>);

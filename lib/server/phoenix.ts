@@ -343,8 +343,9 @@ export async function getFundingBoard() {
 }
 
 
-export async function getCandles(symbol: string, timeframe: '1h' | '15m' | '1d' = '1h', limit = 168) {
-  return cached(`candles:${symbol}:${timeframe}:${limit}`, 60_000, async () => {
+export async function getCandles(symbol: string, timeframe: '5m' | '15m' | '1h' | '1d' = '1h', limit = 168) {
+  const ttl = timeframe === '5m' ? 3 * 60_000 : 60_000;
+  return cached(`candles:${symbol}:${timeframe}:${limit}`, ttl, async () => {
     const r = await phoenixGet<{ time: number; open: number; high: number; low: number; close: number; volumeQuote?: number; markClose?: number; tradeCount?: number }[]>(
       `/v1/candles/${encodeURIComponent(symbol)}?timeframe=${timeframe}&limit=${limit}`,
     );

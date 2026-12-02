@@ -2,10 +2,11 @@ export function usd(n: number | null | undefined, digits = 2): string {
   if (n == null || !Number.isFinite(n)) return '—';
   const a = Math.abs(n);
   const sign = n < 0 ? '-' : '';
+  if (a >= 1e12) return `${sign}$${(a / 1e12).toFixed(2)}T`;
   if (a >= 1e9) return `${sign}$${(a / 1e9).toFixed(2)}B`;
   if (a >= 1e6) return `${sign}$${(a / 1e6).toFixed(2)}M`;
-  if (a >= 1e3) return `${sign}$${(a / 1e3).toFixed(1)}K`;
-  return `${sign}$${a.toFixed(digits)}`;
+  if (a >= 1e3) return `${sign}$${(a / 1e3).toFixed(2)}K`;
+  return `${sign}$${a.toLocaleString('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 }
 export function signedUsd(n: number | null | undefined) {
   if (n == null || !Number.isFinite(n)) return '—';

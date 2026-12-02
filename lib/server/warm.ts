@@ -2,6 +2,7 @@
 // background priority so user requests always go first.
 import { runBg, type BgPrio } from './cache';
 import { backfillFunding, getCandles, getCatalog, getFundingBoard, getFundingHistory, getMarkets, getPulse, getTrader, loadLeadersPublic, getLeaderboard } from './phoenix';
+import { getCompare } from './compare';
 import { getAnalytics, getExchangeStats, getGlobal, getLlama, getMarketVolumes, getTraderStats } from './extra';
 
 const CANDLE_LIMIT = { '1h': 168, '15m': 192, '1d': 120 } as const;
@@ -39,6 +40,19 @@ export function startWarm() {
   }, 1);
   // Page-level aggregates.
   every(60_000, 1_000, () => Promise.allSettled([getCatalog(), getMarkets(), getPulse(), getExchangeStats(), getAnalytics(), getMarketVolumes(), getFundingBoard()]));
+  // 5-minute closes for realised vol / correlation (top names + a few stocks) and the Compare board.
+  every(5 * 60_000, 8_000, async () => {
+    const all = await getMarkets();
+    const byVol = [...all].filter((m) => m.volume24h > 0).sort((a, b) => b.volume24h - a.volume24h);
+    const rwa = new Set(['Stocks', 'ETF', 'Commodities']);
+    const mix = [...byVol.filter((m) => !rwa.has(m.sector)).slice(0, 5), ...byVol.filter((m) => rwa.has(m.sector)).slice(0, 3)];
+    const seen = new Set<string>();
+    const syms: string[] = [];
+    for (const m of [...byVol.slice(0, 8), ...mix]) if (!seen.has(m.symbol)) { seen.add(m.symbol); syms.push(m.symbol); }
+    await pool(syms, 2, (s) => getCandles(s, '5m', 600));
+    await getAnalytics();
+  });
+  every(60_000, 12_000, () => getCompare('BTC'));
   every(5 * 60_000, 4_000, () => Promise.allSettled([getLlama(), getGlobal(), getTraderStats()]));
   // Candles (price, volume, trade-vs-mark premium): the 30 busiest markets every 5 min,
   // every market every 30 min. Phoenix allows ~2 requests/s, so the budget is shared carefully.

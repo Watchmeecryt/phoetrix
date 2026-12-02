@@ -178,6 +178,21 @@ export function peek<T>(key: string): { value: T; at: number } | null {
   return h ? { value: h.value as T, at: h.at } : null;
 }
 
+/** Fetch a non-Phoenix public JSON URL. Does not use the Phoenix rate lane. */
+export async function extGet<T>(url: string, init?: RequestInit, timeoutMs = 20000): Promise<T> {
+  const res = await fetch(url, {
+    ...init,
+    headers: { 'user-agent': 'phoetrix/1.0', accept: 'application/json', ...(init?.headers ?? {}) },
+    cache: 'no-store',
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => '');
+    throw new Error(`HTTP ${res.status} ${url}: ${body.slice(0, 120)}`);
+  }
+  return res.json() as Promise<T>;
+}
+
 /* ---------------- Disk persistence: a redeploy serves the last snapshot right away ---------------- */
 
 type Persister = { get: () => unknown; set: (v: unknown) => void };
