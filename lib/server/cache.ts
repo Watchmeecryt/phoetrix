@@ -172,6 +172,11 @@ export function writeCache(key: string, ttlMs: number, value: unknown) {
   store.set(key, { at: Date.now(), ttl: ttlMs, value });
 }
 
+/** Drop a cached key so the next reader recomputes (used when volume history gains markets). */
+export function dropCache(key: string) {
+  store.delete(key);
+}
+
 /** Peek at a cached value without fetching. */
 export function peek<T>(key: string): { value: T; at: number } | null {
   const h = store.get(key);

@@ -58,7 +58,7 @@ export function useTheme(): Theme {
 }
 
 const tipStyle = { background: 'var(--bg)', border: '1px solid var(--border-strong)', borderRadius: 0, fontSize: 12, fontFamily: 'var(--font-mono)', boxShadow: '0 8px 24px rgba(0,0,0,.35)' };
-const anim = { isAnimationActive: true, animationDuration: 650, animationEasing: 'ease-out' as const };
+const anim = (ms = 150) => ({ isAnimationActive: ms > 0, animationDuration: ms, animationEasing: 'ease-out' as const });
 
 /* ---------------- Composed time series ---------------- */
 
@@ -135,7 +135,7 @@ function RankedTooltip({
 }
 
 export function TSChart({
-  data, series, height = 280, fmtY, fmtY2, fmtX, brush = false, legend, zero = false, onPick, xKey = 't', yDomain, refY, loading, empty, tooltipRank,
+  data, series, height = 280, fmtY, fmtY2, fmtX, brush = false, legend, zero = false, onPick, xKey = 't', yDomain, refY, loading, empty, tooltipRank, animationMs = 150,
 }: {
   loading?: boolean | string;
   empty?: string;
@@ -153,6 +153,7 @@ export function TSChart({
   yDomain?: [number | string, number | string];
   refY?: { y: number; label: string };
   tooltipRank?: number;
+  animationMs?: number;
 }) {
   const th = useTheme();
   const pal = usePalette();
@@ -208,7 +209,7 @@ export function TSChart({
             {zero ? <ReferenceLine yAxisId="left" y={0} stroke={th['--muted']} strokeDasharray="3 3" /> : null}
             {refY ? <ReferenceLine yAxisId="left" y={refY.y} stroke="#ff7a00" strokeDasharray="4 3" label={{ value: refY.label, fill: '#ff7a00', fontSize: 10, position: 'insideTopRight' }} /> : null}
             {specs.filter((s) => !hidden.has(s.key)).map((s) => {
-              const common = { key: s.key, dataKey: s.key, name: s.name, yAxisId: s.axis, ...anim };
+              const common = { key: s.key, dataKey: s.key, name: s.name, yAxisId: s.axis, ...anim(animationMs) };
               if (s.kind === 'bar')
                 return (
                   <Bar {...common} fill={s.color} stackId={s.stack} maxBarSize={36} radius={0}>
@@ -265,7 +266,7 @@ export function Donut({ data, height = 240, fmt, center, sub, loading, empty }: 
       <div className="donut-c" style={{ height }}>
         <ResponsiveContainer width="100%" height="100%">
           <PieChart>
-            <Pie data={rows} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="92%" paddingAngle={1} stroke={th['--card']} strokeWidth={2} {...anim} animationDuration={800}>
+            <Pie data={rows} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="92%" paddingAngle={1} stroke={th['--card']} strokeWidth={2} {...anim(800)}>
               {rows.map((r) => <Cell key={r.name} fill={r.color} />)}
             </Pie>
             <Tooltip contentStyle={tipStyle} itemStyle={{ color: th['--fg'] }} formatter={(v: number, n: string) => [`${fmt(v)} · ${((v / total) * 100).toFixed(1)}%`, n]} />
@@ -314,7 +315,7 @@ export function CatBars({ data, height = 260, fmt, horizontal = false, colorBy, 
               ]}
           <Tooltip cursor={{ fill: th['--hover'] }} contentStyle={tipStyle} labelStyle={{ color: th['--muted'] }} formatter={(v: number, n: string) => [fmt(v), n]} />
           {sers.map((s) => (
-            <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} stackId={s.stack} maxBarSize={44} {...anim}>
+            <Bar key={s.key} dataKey={s.key} name={s.name} fill={s.color} stackId={s.stack} maxBarSize={44} {...anim(150)}>
               {!series && colorBy ? data.map((r, i) => <Cell key={i} fill={colorBy(r, i)} />) : null}
             </Bar>
           ))}
@@ -351,7 +352,7 @@ export function Bubbles({ groups, height = 320, fmtX, fmtY, xLabel, yLabel, load
               if (!p) return null;
               return <div style={{ ...tipStyle, padding: '6px 8px' }}><b>{p.label}</b><br />{xLabel}: {fmtX(p.x)}<br />{yLabel}: {fmtY(p.y)}</div>;
             }} />
-          {groups.map((g) => <Scatter key={g.name} name={g.name} data={g.points} fill={g.color} fillOpacity={0.75} {...anim} />)}
+          {groups.map((g) => <Scatter key={g.name} name={g.name} data={g.points} fill={g.color} fillOpacity={0.75} {...anim(150)} />)}
           <_L wrapperStyle={{ fontSize: 11 }} iconSize={10} payload={groups.map((g) => ({ value: g.name, type: 'square' as const, color: g.color, id: g.name }))} />
         </ScatterChart>
       </ResponsiveContainer>
@@ -379,8 +380,8 @@ export function LiqLevels({ rows, mark, height = 420, fmt, fmtPrice, loading, em
           <YAxis type="category" dataKey="name" width={84} tick={tick} tickLine={false} axisLine={false} interval={Math.max(0, Math.floor(data.length / 18))} />
           <Tooltip cursor={{ fill: th['--hover'] }} contentStyle={tipStyle} labelFormatter={(l) => `Liquidation price ≈ ${l}`} formatter={(v: number, n: string) => [fmt(v), n]} />
           {markName ? <ReferenceLine y={markName} stroke="#ff7a00" strokeDasharray="4 3" label={{ value: `mark ${fmtPrice(mark)}`, fill: '#ff7a00', fontSize: 10, position: 'insideRight' }} /> : null}
-          <Bar dataKey="long" name="Longs liquidated (price falls)" stackId="x" fill={UP} {...anim} />
-          <Bar dataKey="short" name="Shorts liquidated (price rises)" stackId="x" fill={DOWN} {...anim} />
+          <Bar dataKey="long" name="Longs liquidated (price falls)" stackId="x" fill={UP} {...anim(150)} />
+          <Bar dataKey="short" name="Shorts liquidated (price rises)" stackId="x" fill={DOWN} {...anim(150)} />
           <_L wrapperStyle={{ fontSize: 11 }} iconSize={10} iconType="square" />
         </BarChart>
       </ResponsiveContainer>

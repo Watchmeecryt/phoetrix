@@ -1,5 +1,5 @@
 import 'server-only';
-import { cached, peek, phoenixBg, phoenixGet, registerPersist, runBg, writeCache } from './cache';
+import { cached, dropCache, peek, phoenixBg, phoenixGet, registerPersist, runBg, writeCache } from './cache';
 import { ensureHub, hubStats, normalizeFill, seedTape, hubTape, hubBook, type RawStats } from './hub';
 import type { Book, Fill, LeaderEntry, MarketRow, VolumeSeries, Window } from '../types';
 import { buildTrader, PNL_LIMIT, traderPaths, type StateResp, type TraderCtx, type TraderRaw } from '../traderBuild';
@@ -153,7 +153,8 @@ registerPersist('vol', {
     vol.marketsLoaded = x.d.length;
     vol.updatedAt = x.updatedAt;
     rebuildVolume();
-    vol.ready = true;
+    // Only mark complete when the last job finished every market; a mid-run snapshot must resume.
+    vol.ready = Boolean(x.updatedAt && x.n > 0 && x.d.length >= x.n);
   },
 });
 
@@ -178,6 +179,7 @@ function rebuildVolume() {
   vol.daily = [...byDay.entries()].sort((a, b) => a[0] - b[0]).map(([t, v]) => ({ t, v }));
   vol.bySymbol = bySymbol;
   vol.total = total;
+  dropCache('mvol');
 }
 
 async function runVolumeJob() {
@@ -186,8 +188,11 @@ async function runVolumeJob() {
   try {
     const markets = await getMarkets();
     vol.marketCount = markets.length;
-    let loaded = 0;
-    for (const m of markets) {
+    // Fill gaps first so Top 30 / All can grow after a partial snapshot, then refresh the rest.
+    const pending = markets.filter((m) => !vol.perSymbolDaily.has(m.symbol));
+    const order = [...pending, ...markets.filter((m) => vol.perSymbolDaily.has(m.symbol))];
+    let stepped = 0;
+    for (const m of order) {
       try {
         const candles = await phoenixBg<{ time: number; volumeQuote?: number }[]>(
           `/v1/candles/${encodeURIComponent(m.symbol)}?timeframe=1d&limit=500`,
@@ -200,16 +205,17 @@ async function runVolumeJob() {
         for (const c of hc) hours.set(c.time, Number(c.volumeQuote ?? 0));
         vol.closes.set(m.symbol, [...hc].sort((a, b) => a.time - b.time).map((c) => Number(c.markClose ?? c.close ?? 0)).filter((x) => x > 0));
         vol.perSymbolHourly.set(m.symbol, hours);
-        loaded++;
-        vol.marketsLoaded = Math.max(vol.marketsLoaded, loaded);
-        if (loaded % 10 === 0) rebuildVolume();
+        vol.marketsLoaded = vol.perSymbolDaily.size;
+        stepped++;
+        if (stepped % 5 === 0) rebuildVolume();
       } catch {
         /* skip a market on error; next run retries */
       }
     }
     rebuildVolume();
-    vol.ready = true;
-    vol.updatedAt = new Date().toISOString();
+    vol.marketsLoaded = vol.perSymbolDaily.size;
+    vol.ready = vol.marketsLoaded >= vol.marketCount && vol.marketCount > 0;
+    if (vol.ready) vol.updatedAt = new Date().toISOString();
   } finally {
     vol.running = false;
   }
@@ -218,8 +224,14 @@ async function runVolumeJob() {
 const gj = globalThis as unknown as { __ptVolTimer?: NodeJS.Timeout };
 export function startVolumeJob() {
   if (gj.__ptVolTimer) return;
-  const fresh = vol.ready && vol.updatedAt && Date.now() - Date.parse(vol.updatedAt) < 60 * 60_000; // restored from the disk snapshot
-  if (!fresh) void runVolumeJob();
+  const kick = async () => {
+    let n = vol.marketCount;
+    try { n = Math.max(n, (await getMarkets()).length); } catch { /* use the snapshot count */ }
+    const fresh = vol.ready && vol.updatedAt && n > 0 && vol.marketsLoaded >= n
+      && Date.now() - Date.parse(vol.updatedAt) < 60 * 60_000;
+    if (!fresh) void runVolumeJob();
+  };
+  void kick();
   gj.__ptVolTimer = setInterval(() => void runVolumeJob(), 60 * 60_000);
 }
 
