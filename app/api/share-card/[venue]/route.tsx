@@ -82,7 +82,7 @@ function niceMax(n: number): number {
   if (!(n > 0)) return 1;
   const exp = Math.pow(10, Math.floor(Math.log10(n)));
   const m = n / exp;
-  const nice = m <= 1 ? 1 : m <= 2 ? 2 : m <= 2.5 ? 2.5 : m <= 5 ? 5 : 10;
+  const nice = m <= 1 ? 1 : m <= 2 ? 2 : m <= 3 ? 3 : m <= 4 ? 4 : m <= 5 ? 5 : m <= 6 ? 6 : m <= 8 ? 8 : 10;
   return nice * exp;
 }
 
@@ -104,87 +104,83 @@ function HatchBar({ width, height, color }: { width: number; height: number; col
   );
 }
 
+const CHART_W = 688;
+const AXIS_W = 52;
+const LABEL_ROW = 24;
+const BAR_H = 186;
+const DATE_ROW = 30;
+
 function VolumeChart({ days, accent }: { days: DayBar[]; accent: string }) {
-  const axisW = 56;
-  const plotW = 620 - axisW;
+  const n = days.length;
   const gap = 8;
-  const barW = Math.floor((plotW - gap * (days.length - 1)) / days.length);
-  const used = barW * days.length + gap * (days.length - 1);
+  const plotW = CHART_W - AXIS_W;
+  const barW = Math.floor((plotW - gap * (n - 1)) / n);
+  const used = barW * n + gap * (n - 1);
   const maxV = Math.max(...days.map((d) => d.v), 0);
   const top = niceMax(maxV);
-  const barH = 168;
-  const full = days.filter((d) => !d.partial);
-  const latestFull = full.length ? full[full.length - 1] : null;
+  const full = days.filter((d) => !d.partial && d.v > 0);
   const peak = full.length ? full.reduce((a, b) => (b.v > a.v ? b : a)) : null;
-  const labelled: { t: number; v: number; high: boolean }[] = [];
-  if (latestFull && latestFull.v > 0) labelled.push({ t: latestFull.t, v: latestFull.v, high: false });
-  if (peak && peak.v > 0 && peak.t !== latestFull?.t) {
-    const pi = days.findIndex((d) => d.t === peak.t);
-    const li = latestFull ? days.findIndex((d) => d.t === latestFull.t) : -99;
-    labelled.push({ t: peak.t, v: peak.v, high: Math.abs(pi - li) < 2 });
-  }
-  const labelOf = (t0: number) => labelled.find((x) => x.t === t0);
-  const yTicks = [top, top / 2, 0];
-  const mid = Math.floor(days.length / 2);
-  const dateIdx = new Set([0, mid, days.length - 1]);
+  const today = days.find((d) => d.partial && d.v > 0) ?? null;
+  const labelled = new Map<number, number>();
+  if (peak) labelled.set(peak.t, peak.v);
+  if (today) labelled.set(today.t, today.v);
+  const barX = (i: number) => AXIS_W + i * (barW + gap);
+  const yAt = (frac: number) => LABEL_ROW + BAR_H * (1 - frac);
+  const dateIdx = [0, Math.floor(n / 2), n - 1];
+  const totalH = LABEL_ROW + BAR_H + DATE_ROW;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', width: CHART_W, height: 326 }}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: CHART_W, height: 36, marginBottom: 8 }}>
         <div style={{ display: 'flex', flexDirection: 'column' }}>
           <Label>Daily volume</Label>
-          <div style={{ display: 'flex', fontSize: 12, color: DIM, marginTop: 2 }}>Last {days.length} UTC days</div>
+          <div style={{ display: 'flex', fontSize: 12, color: DIM, marginTop: 3 }}>Last {n} UTC days</div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center' }}>
-          <div style={{ display: 'flex', width: 14, height: 10, overflow: 'hidden', background: accent, marginRight: 6 }}>
-            <div style={{ display: 'flex', width: 3, height: 10, background: 'rgba(11,11,13,0.55)', marginRight: 3 }} />
-            <div style={{ display: 'flex', width: 3, height: 10, background: 'rgba(11,11,13,0.55)' }} />
+        {today ? (
+          <div style={{ display: 'flex', alignItems: 'center' }}>
+            <HatchBar width={14} height={10} color={accent} />
+            <div style={{ display: 'flex', fontSize: 11, fontWeight: 600, color: MUTED, marginLeft: 6 }}>Today (partial)</div>
           </div>
-          <div style={{ display: 'flex', fontSize: 11, fontWeight: 600, color: MUTED }}>Today (partial)</div>
-        </div>
+        ) : null}
       </div>
-      <div style={{ display: 'flex', flex: 1 }}>
-        <div style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', width: axisW, height: barH, marginTop: 22, paddingRight: 8 }}>
-          {yTicks.map((n) => (
-            <div key={String(n)} style={{ display: 'flex', fontFamily: 'IBM Plex Mono', fontSize: 11, color: DIM, justifyContent: 'flex-end', width: axisW - 8 }}>{usdAxis(n)}</div>
-          ))}
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', width: used }}>
-          <div style={{ display: 'flex', height: 26, width: used }}>
-            {days.map((d, i) => {
-              const lab = labelOf(d.t);
-              return (
-                <div key={d.t} style={{ display: 'flex', width: barW, marginRight: i === days.length - 1 ? 0 : gap, justifyContent: 'center', alignItems: lab?.high ? 'flex-start' : 'flex-end' }}>
-                  {lab ? (
-                    <div style={{ display: 'flex', fontFamily: 'IBM Plex Mono', fontSize: 11, fontWeight: 600, color: FG }}>{usdShort(lab.v)}</div>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'flex-end', height: barH, width: used, borderBottom: `1px solid ${LINE}` }}>
-            {days.map((d, i) => {
-              const h = top > 0 ? Math.max(d.v > 0 ? 3 : 0, Math.round((d.v / top) * barH)) : 0;
-              return (
-                <div key={d.t} style={{ display: 'flex', width: barW, height: h, marginRight: i === days.length - 1 ? 0 : gap, alignItems: 'flex-end' }}>
-                  {d.partial ? <HatchBar width={barW} height={h} color={accent} /> : (
-                    <div style={{ display: 'flex', width: barW, height: h, background: accent, borderRadius: '3px 3px 0 0' }} />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          <div style={{ display: 'flex', width: used, marginTop: 6 }}>
-            {days.map((d, i) => (
-              <div key={d.t} style={{ display: 'flex', width: barW, marginRight: i === days.length - 1 ? 0 : gap, justifyContent: 'center', fontSize: 11, color: DIM }}>
-                {dateIdx.has(i) ? shortDate(d.t) : ''}
-              </div>
-            ))}
-          </div>
-        </div>
+      <div style={{ display: 'flex', position: 'relative', width: CHART_W, height: totalH }}>
+        {[1, 0.5, 0].map((f) => (
+          <div key={`g${f}`} style={{ display: 'flex', position: 'absolute', left: AXIS_W, top: yAt(f), width: used, height: 1, background: f === 0 ? '#3a3a42' : LINE }} />
+        ))}
+        {[1, 0.5, 0].map((f) => (
+          <div key={`a${f}`} style={{ display: 'flex', position: 'absolute', left: 0, top: yAt(f) - 7, width: AXIS_W - 8, height: 14, justifyContent: 'flex-end', alignItems: 'center', fontFamily: 'IBM Plex Mono', fontSize: 11, color: DIM }}>{usdAxis(top * f)}</div>
+        ))}
+        {days.map((d, i) => {
+          const h = d.v > 0 ? Math.min(BAR_H, Math.max(3, Math.round((d.v / top) * BAR_H))) : 0;
+          if (!h) return null;
+          return d.partial ? (
+            <div key={d.t} style={{ display: 'flex', position: 'absolute', left: barX(i), top: yAt(0) - h, width: barW, height: h }}>
+              <HatchBar width={barW} height={h} color={accent} />
+            </div>
+          ) : (
+            <div key={d.t} style={{ display: 'flex', position: 'absolute', left: barX(i), top: yAt(0) - h, width: barW, height: h, background: accent, borderRadius: '3px 3px 0 0' }} />
+          );
+        })}
+        {days.map((d, i) => {
+          const v = labelled.get(d.t);
+          if (v == null) return null;
+          const h = Math.min(BAR_H, Math.max(3, Math.round((v / top) * BAR_H)));
+          return (
+            <div key={`l${d.t}`} style={{ display: 'flex', position: 'absolute', left: barX(i) - 12, top: yAt(0) - h - 17, width: barW + 24, height: 14, justifyContent: 'center', fontFamily: 'IBM Plex Mono', fontSize: 11, fontWeight: 600, color: FG }}>{usdShort(v)}</div>
+          );
+        })}
+        {dateIdx.map((i) => (
+          <div key={`d${i}`} style={{ display: 'flex', position: 'absolute', left: barX(i) - 14, top: yAt(0) + 7, width: barW + 28, height: 14, justifyContent: 'center', fontSize: 11, color: DIM }}>{shortDate(days[i].t)}</div>
+        ))}
       </div>
     </div>
   );
+}
+
+const CONTENT_W = 1136;
+function splitW(count: number, gapPx: number) {
+  const w = Math.floor((CONTENT_W - gapPx * (count - 1)) / count);
+  return Array.from({ length: count }, (_, i) => (i === count - 1 ? CONTENT_W - gapPx * (count - 1) - w * (count - 1) : w));
 }
 
 function Card({ data }: { data: VenueCardData }) {
@@ -205,15 +201,18 @@ function Card({ data }: { data: VenueCardData }) {
   if (data.oiRank) ranks.push({ label: 'Open interest rank', value: `#${data.oiRank.rank} of ${data.oiRank.of}` });
   if (data.volumeSharePct != null) ranks.push({ label: 'Share of volume', value: pct(data.volumeSharePct) });
   if (data.oiSharePct != null) ranks.push({ label: 'Share of open interest', value: pct(data.oiSharePct) });
+  const rankRows = [ranks.slice(0, 2), ranks.slice(2, 4)].filter((r) => r.length);
 
-  const typeW = data.categories.length <= 2 ? 230 : data.categories.length === 3 ? 200 : 170;
+  const mainH = 326 + (hasTypes ? 0 : 110) + (hasTop ? 0 : 88);
+  const typeWs = splitW(Math.max(data.categories.length, 1), 10);
+  const topWs = splitW(Math.max(data.top.markets.length, 1), 10);
 
   return (
     <div style={{ width: W, height: H, display: 'flex', background: BG, color: FG, fontFamily: 'Space Grotesk' }}>
       <div style={{ display: 'flex', width: 8, height: H, background: accent }} />
       <div style={{ display: 'flex', flexDirection: 'column', width: 1192, height: H, padding: '22px 30px 16px 26px' }}>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: 1136, height: 44 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: CONTENT_W, height: 44 }}>
           <div style={{ display: 'flex', alignItems: 'center' }}>
             {brand ? <img src={brand} width={32} height={32} style={{ borderRadius: 7, marginRight: 10 }} /> : null}
             <div style={{ display: 'flex', fontSize: 18, fontWeight: 700, letterSpacing: 2, color: ORANGE }}>PHOETRIX</div>
@@ -225,15 +224,15 @@ function Card({ data }: { data: VenueCardData }) {
           <div style={{ display: 'flex', fontSize: 14, color: MUTED, fontWeight: 500 }}>As of {asOf(data.at)}</div>
         </div>
 
-        <div style={{ display: 'flex', height: 12, width: 1136 }} />
-        <div style={{ display: 'flex', height: 3, background: accent, width: 1136, borderRadius: 2 }} />
-        <div style={{ display: 'flex', height: 16, width: 1136 }} />
+        <div style={{ display: 'flex', height: 14, width: CONTENT_W }} />
+        <div style={{ display: 'flex', height: 3, background: accent, width: CONTENT_W, borderRadius: 2 }} />
+        <div style={{ display: 'flex', height: 20, width: CONTENT_W }} />
 
-        <div style={{ display: 'flex', width: 1136, height: 292 }}>
-          <div style={{ display: 'flex', flexDirection: 'column', width: 420, height: 292, justifyContent: 'center' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', marginBottom: 10 }}>
+        <div style={{ display: 'flex', width: CONTENT_W, height: mainH }}>
+          <div style={{ display: 'flex', flexDirection: 'column', width: 420, height: mainH, justifyContent: 'center' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', marginBottom: 12 }}>
               <Label>24h volume</Label>
-              <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 2 }}>
+              <div style={{ display: 'flex', alignItems: 'baseline', marginTop: 3 }}>
                 <div style={{ display: 'flex', fontFamily: 'IBM Plex Mono', fontSize: 36, fontWeight: 600, color: FG, lineHeight: 1.05 }}>{usd(data.volume24h)}</div>
                 {changeTxt ? (
                   <div style={{ display: 'flex', fontFamily: 'IBM Plex Mono', fontSize: 18, fontWeight: 600, color: changeColor, marginLeft: 10 }}>{changeTxt}</div>
@@ -241,29 +240,29 @@ function Card({ data }: { data: VenueCardData }) {
               </div>
             </div>
             {data.oiUsd != null ? (
-              <div style={{ display: 'flex', flexDirection: 'column', marginBottom: 10 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', marginBottom: 12 }}>
                 <Label>Open interest</Label>
-                <div style={{ display: 'flex', fontFamily: 'IBM Plex Mono', fontSize: 36, fontWeight: 600, color: FG, lineHeight: 1.05, marginTop: 2 }}>{usd(data.oiUsd)}</div>
+                <div style={{ display: 'flex', fontFamily: 'IBM Plex Mono', fontSize: 36, fontWeight: 600, color: FG, lineHeight: 1.05, marginTop: 3 }}>{usd(data.oiUsd)}</div>
               </div>
             ) : null}
-            <div style={{ display: 'flex', flexDirection: 'column', marginBottom: hasChart ? 12 : 0 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', marginBottom: hasChart ? 14 : 0 }}>
               <Label>Markets</Label>
-              <div style={{ display: 'flex', fontFamily: 'IBM Plex Mono', fontSize: 28, fontWeight: 600, color: FG, marginTop: 2 }}>
+              <div style={{ display: 'flex', fontFamily: 'IBM Plex Mono', fontSize: 26, fontWeight: 600, color: FG, marginTop: 3 }}>
                 {`${data.marketCount.toLocaleString('en-US')}${data.rwaCount ? ` · ${data.rwaCount} RWA` : ''}`}
               </div>
             </div>
             {hasChart ? (
               <div style={{ display: 'flex', flexDirection: 'column', width: 420 }}>
-                {[ranks.slice(0, 2), ranks.slice(2, 4)].filter((row) => row.length).map((row, ri) => (
-                  <div key={ri} style={{ display: 'flex', marginTop: 8 }}>
+                {rankRows.map((row, ri) => (
+                  <div key={ri} style={{ display: 'flex', marginTop: ri === 0 ? 0 : 8 }}>
                     {row.map((r, i) => (
                       <div
                         key={r.label}
                         style={{
                           display: 'flex', flexDirection: 'column',
-                          width: 202, height: 58,
+                          width: 206, height: 54,
                           background: CARD, border: `1px solid ${LINE}`, borderRadius: 10,
-                          padding: '8px 12px',
+                          padding: '7px 12px',
                           marginRight: i === row.length - 1 ? 0 : 8,
                         }}
                       >
@@ -277,26 +276,26 @@ function Card({ data }: { data: VenueCardData }) {
             ) : null}
           </div>
           {hasChart ? (
-            <div style={{ display: 'flex', width: 688, height: 292, marginLeft: 28 }}>
+            <div style={{ display: 'flex', width: CHART_W, height: mainH, marginLeft: 28 }}>
               <VolumeChart days={data.daily} accent={accent} />
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', width: 688, height: 292, marginLeft: 28, justifyContent: 'center' }}>
-              {[ranks.slice(0, 2), ranks.slice(2, 4)].filter((row) => row.length).map((row, ri) => (
-                <div key={ri} style={{ display: 'flex', marginBottom: ri === 0 ? 10 : 0 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', width: 688, height: mainH, marginLeft: 28, justifyContent: 'center' }}>
+              {rankRows.map((row, ri) => (
+                <div key={ri} style={{ display: 'flex', marginTop: ri === 0 ? 0 : 12 }}>
                   {row.map((r, i) => (
                     <div
                       key={r.label}
                       style={{
                         display: 'flex', flexDirection: 'column',
-                        width: 260, height: 72,
+                        width: 338, height: 78,
                         background: CARD, border: `1px solid ${LINE}`, borderRadius: 10,
                         padding: '12px 16px',
                         marginRight: i === row.length - 1 ? 0 : 12,
                       }}
                     >
                       <div style={{ display: 'flex', fontSize: 12, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase', color: MUTED }}>{r.label}</div>
-                      <div style={{ display: 'flex', fontFamily: 'IBM Plex Mono', fontSize: 26, fontWeight: 600, color: accent, marginTop: 4 }}>{r.value}</div>
+                      <div style={{ display: 'flex', fontFamily: 'IBM Plex Mono', fontSize: 28, fontWeight: 600, color: accent, marginTop: 4 }}>{r.value}</div>
                     </div>
                   ))}
                 </div>
@@ -306,7 +305,7 @@ function Card({ data }: { data: VenueCardData }) {
         </div>
 
         {hasTypes ? (
-          <div style={{ display: 'flex', flexDirection: 'column', width: 1136, marginTop: 12 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', width: CONTENT_W, marginTop: 16 }}>
             <Label>Open interest by market type</Label>
             <div style={{ display: 'flex', marginTop: 8 }}>
               {data.categories.map((c, i) => (
@@ -314,13 +313,13 @@ function Card({ data }: { data: VenueCardData }) {
                   key={c.label}
                   style={{
                     display: 'flex', flexDirection: 'column',
-                    width: typeW, height: 78,
+                    width: typeWs[i], height: 74,
                     background: CARD, border: `1px solid ${LINE}`, borderRadius: 10, overflow: 'hidden',
                     marginRight: i === data.categories.length - 1 ? 0 : 10,
                   }}
                 >
                   <div style={{ display: 'flex', height: 5, width: '100%', background: accent }} />
-                  <div style={{ display: 'flex', flexDirection: 'column', padding: '8px 14px 0' }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', padding: '7px 14px 0' }}>
                     <div style={{ display: 'flex', fontSize: 12, fontWeight: 700, letterSpacing: 0.8, textTransform: 'uppercase', color: MUTED }}>{c.label}</div>
                     <div style={{ display: 'flex', fontFamily: 'IBM Plex Mono', fontSize: 24, fontWeight: 600, color: FG, marginTop: 2 }}>{usd(c.oiUsd)}</div>
                   </div>
@@ -331,7 +330,7 @@ function Card({ data }: { data: VenueCardData }) {
         ) : null}
 
         {hasTop ? (
-          <div style={{ display: 'flex', flexDirection: 'column', width: 1136, marginTop: 12 }}>
+          <div style={{ display: 'flex', flexDirection: 'column', width: CONTENT_W, marginTop: 14 }}>
             <Label>{topLabel}</Label>
             <div style={{ display: 'flex', marginTop: 8 }}>
               {data.top.markets.map((m, i) => (
@@ -339,20 +338,20 @@ function Card({ data }: { data: VenueCardData }) {
                   key={m.symbol}
                   style={{
                     display: 'flex', flexDirection: 'column',
-                    width: 210, height: 56,
+                    width: topWs[i], height: 52,
                     background: CARD, border: `1px solid ${i === 0 ? accent : LINE}`, borderRadius: 10,
-                    padding: '8px 12px', marginRight: i === data.top.markets.length - 1 ? 0 : 10,
+                    padding: '7px 14px', marginRight: i === data.top.markets.length - 1 ? 0 : 10,
                   }}
                 >
                   <div style={{ display: 'flex', fontSize: 16, fontWeight: 700, color: i === 0 ? accent : FG }}>{m.symbol}</div>
-                  <div style={{ display: 'flex', fontFamily: 'IBM Plex Mono', fontSize: 15, fontWeight: 600, color: MUTED, marginTop: 2 }}>{usd(m.value)}</div>
+                  <div style={{ display: 'flex', fontFamily: 'IBM Plex Mono', fontSize: 15, fontWeight: 600, color: MUTED, marginTop: 1 }}>{usd(m.value)}</div>
                 </div>
               ))}
             </div>
           </div>
         ) : null}
 
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: 1136, height: 24, fontSize: 13, color: DIM, marginTop: 10 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: CONTENT_W, height: 20, fontSize: 13, color: DIM, marginTop: 12 }}>
           <div style={{ display: 'flex' }}>
             {hasChart
               ? 'Figures from official public venue APIs · daily volume from official candles · today is a partial UTC day'

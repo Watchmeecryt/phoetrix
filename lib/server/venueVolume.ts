@@ -28,11 +28,11 @@ export function utcDay(t: number): number {
 }
 
 export function peekVenueVolume(venue: VenueId): VenueVolumeSeries | null {
-  return peek<VenueVolumeSeries>(`vvol:v2:${venue}`)?.value ?? null;
+  return peek<VenueVolumeSeries>(`vvol:v3:${venue}`)?.value ?? null;
 }
 
 export async function getVenueVolume(venue: VenueId): Promise<VenueVolumeSeries | null> {
-  return cached(`vvol:v2:${venue}`, TTL, () => buildVenueVolume(venue));
+  return cached(`vvol:v3:${venue}`, TTL, () => buildVenueVolume(venue));
 }
 
 const VENUE_ORDER: VenueId[] = [
@@ -120,8 +120,18 @@ async function buildVenueVolume(venue: VenueId): Promise<VenueVolumeSeries | nul
     return seriesFrom(points, null, 'candles');
   }
 
-  const markets = await marketsOf(venue);
-  if (!markets.length) return null;
+  const all = (await marketsOf(venue)).filter((m) => m.volume24h > 0).sort((a, b) => b.volume24h - a.volume24h);
+  if (!all.length) return null;
+  const vol24 = all.reduce((s, m) => s + m.volume24h, 0);
+  // Crawl the busiest markets until they carry 99.5% of the venue's 24h volume.
+  const markets: Listed[] = [];
+  let run = 0;
+  for (const m of all) {
+    markets.push(m);
+    run += m.volume24h;
+    if (run / vol24 >= 0.995 && markets.length >= 10) break;
+  }
+  let covered = 0;
   const start = utcDay(Date.now()) - (DAYS + 2) * DAY;
   const startSec = Math.floor(start / 1000);
   let ok = 0;
@@ -130,13 +140,13 @@ async function buildVenueVolume(venue: VenueId): Promise<VenueVolumeSeries | nul
     await pool(markets, 4, async (m) => {
       const rows = await bnGet<unknown[]>(`/fapi/v1/klines?symbol=${encodeURIComponent(m.native)}&interval=1d&limit=20`);
       addDays(points, binanceKlines(rows));
-      ok++;
+      ok++; covered += m.volume24h;
     });
   } else if (venue === 'aster') {
     await pool(markets, 4, async (m) => {
       const rows = await extGet<unknown[]>(`https://fapi.asterdex.com/fapi/v1/klines?symbol=${encodeURIComponent(m.native)}&interval=1d&limit=20`, undefined, 10000);
       addDays(points, binanceKlines(rows));
-      ok++;
+      ok++; covered += m.volume24h;
     });
   } else if (venue === 'bybit') {
     await pool(markets, 6, async (m) => {
@@ -150,7 +160,7 @@ async function buildVenueVolume(venue: VenueId): Promise<VenueVolumeSeries | nul
         rows.push({ t: Number(row[0]), v: Number(row[6]) });
       }
       addDays(points, rows);
-      ok++;
+      ok++; covered += m.volume24h;
     });
   } else if (venue === 'okx') {
     await pool(markets, 6, async (m) => {
@@ -164,7 +174,7 @@ async function buildVenueVolume(venue: VenueId): Promise<VenueVolumeSeries | nul
         rows.push({ t: Number(row[0]), v: Number(row[7]) });
       }
       addDays(points, rows);
-      ok++;
+      ok++; covered += m.volume24h;
     });
   } else if (venue === 'hyperliquid') {
     const end = Date.now();
@@ -180,7 +190,7 @@ async function buildVenueVolume(venue: VenueId): Promise<VenueVolumeSeries | nul
         pts.push({ t: Number(c.t), v });
       }
       addDays(points, pts);
-      ok++;
+      ok++; covered += m.volume24h;
     });
   } else if (venue === 'risex') {
     const nowNs = BigInt(Date.now()) * 1_000_000n;
@@ -201,7 +211,7 @@ async function buildVenueVolume(venue: VenueId): Promise<VenueVolumeSeries | nul
         pts.push({ t: tNs / 1e6, v });
       }
       addDays(points, pts);
-      ok++;
+      ok++; covered += m.volume24h;
     });
   } else if (venue === 'backpack') {
     await pool(markets, 6, async (m) => {
@@ -215,7 +225,7 @@ async function buildVenueVolume(venue: VenueId): Promise<VenueVolumeSeries | nul
         pts.push({ t, v: Number(c.quoteVolume) });
       }
       addDays(points, pts);
-      ok++;
+      ok++; covered += m.volume24h;
     });
   } else if (venue === 'lighter') {
     const end = Date.now();
@@ -227,20 +237,17 @@ async function buildVenueVolume(venue: VenueId): Promise<VenueVolumeSeries | nul
         undefined, 15000,
       );
       addDays(points, (r.c ?? []).map((c) => ({ t: Number(c.t), v: Number(c.V) })));
-      ok++;
+      ok++; covered += m.volume24h;
     });
   } else {
     return null;
   }
 
   const series = seriesFrom(points, null, 'candles');
-  const minOk = Math.max(8, Math.floor(markets.length * 0.3));
-  const lastFull = series?.days.filter((d) => !d.partial && d.v > 0).at(-1);
-  const vol24 = markets.reduce((s, m) => s + (m.volume24h || 0), 0);
-  const covered = lastFull && vol24 > 0 ? lastFull.v / vol24 : 0;
-  console.log('[vvol]', venue, 'ok', ok, '/', markets.length, 'days', series?.days.filter((d) => d.v > 0).length ?? 0, 'coverage', covered.toFixed(2));
-  if (!series || ok < minOk && covered < 0.25) {
-    throw new Error(`vvol ${venue}: not enough history (ok ${ok}/${markets.length}, coverage ${covered.toFixed(2)})`);
+  const frac = covered / vol24;
+  console.log('[vvol]', venue, 'markets', ok, '/', markets.length, 'volume coverage', frac.toFixed(3));
+  if (!series || frac < 0.95) {
+    throw new Error(`vvol ${venue}: not enough history (coverage ${frac.toFixed(2)})`);
   }
   return series;
 }
