@@ -18,6 +18,9 @@ const num = (v: unknown): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
+/** Halve a two-sided official OI figure so each position is counted once. */
+const oneSided = (oi: number): number => (oi > 0 ? oi / 2 : 0);
+
 function perInterval(rateFrac: number, hours: number) {
   if (!Number.isFinite(rateFrac) || !(hours > 0)) return { fundingHourly: null as number | null, fundingYearly: null as number | null };
   const hourly = (rateFrac / hours) * 100;
@@ -148,7 +151,7 @@ export async function loadDerive(): Promise<Listed[]> {
 export async function loadQfex(): Promise<Listed[]> {
   return cached('compare:qfex-board', 60_000, async () => {
     const [r, ref] = await Promise.all([
-      extGet<{ data?: { ticker_id?: string; last_price?: string; target_volume?: string; open_interest_usd?: string; funding_rate?: string; funding_interval_minutes?: number; product_type?: string }[] }>('https://api.qfex.com/md/contracts'),
+      extGet<{ data?: { ticker_id?: string; last_price?: string; target_volume?: string; open_interest_usd?: string; long_open_interest_usd?: string; funding_rate?: string; funding_interval_minutes?: number; product_type?: string }[] }>('https://api.qfex.com/md/contracts'),
       cached('compare:qfex-ref', 1_800_000, () => extGet<{ data?: { symbol?: string; product_category?: string }[] }>('https://api.qfex.com/refdata')).catch(() => null),
     ]);
     const cat = new Map((ref?.data ?? []).map((x) => [String(x.symbol), String(x.product_category ?? '')]));
@@ -157,7 +160,7 @@ export async function loadQfex(): Promise<Listed[]> {
       const native = String(m.ticker_id ?? '');
       const mark = num(m.last_price);
       if (!native || !(mark > 0) || (m.product_type && m.product_type !== 'Perpetual')) continue;
-      out.push(row('qfex', native, mark, num(m.target_volume), num(m.open_interest_usd), QFEX_FEES[cat.get(native) ?? ''] ?? null, true,
+      out.push(row('qfex', native, mark, num(m.target_volume), m.long_open_interest_usd != null ? num(m.long_open_interest_usd) : oneSided(num(m.open_interest_usd)), QFEX_FEES[cat.get(native) ?? ''] ?? null, true,
         m.funding_rate != null ? perInterval(num(m.funding_rate), (m.funding_interval_minutes ?? 60) / 60) : NO_FUNDING));
     }
     return out;
@@ -210,8 +213,8 @@ export async function loadOndo(): Promise<Listed[]> {
 export async function loadGmx(): Promise<Listed[]> {
   return cached('compare:gmx-board', 90_000, async () => {
     type Pair = { base_currency?: string; product_type?: string; last_price?: number; target_volume?: number; open_interest?: number };
-    // Arbitrum and Avalanche match GMX's own stats summary (checked: volume and OI within 1%); MegaETH is tiny but real.
-    const chains = ['arbitrum', 'avalanche', 'megaeth'];
+    // Official feeds per network, including Solana. OI is long+short in USD, correct for a pool venue (each position once).
+    const chains = ['arbitrum', 'avalanche', 'megaeth', 'solana'];
     const lists = await Promise.all(chains.map((c) => extGet<Pair[]>(`https://${c}.gmxapi.io/v1/pairs`, undefined, 25000).catch(() => null)));
     if (!lists[0]) throw new Error('gmx: arbitrum feed failed');
     const by = new Map<string, { mark: number; vol: number; oi: number }>();
@@ -256,7 +259,7 @@ export async function loadSodex(): Promise<Listed[]> {
       const native = String(m.symbol ?? '');
       const mark = num(m.markPrice);
       if (!native || !(mark > 0)) continue;
-      out.push(row('sodex', native, mark, num(m.quoteVolume), num(m.openInterest) * mark, SODEX_FEES, false, m.fundingRate != null ? perInterval(num(m.fundingRate), 1) : NO_FUNDING));
+      out.push(row('sodex', native, mark, num(m.quoteVolume), oneSided(num(m.openInterest) * mark), SODEX_FEES, false, m.fundingRate != null ? perInterval(num(m.fundingRate), 1) : NO_FUNDING));
     }
     return out;
   });
@@ -298,7 +301,7 @@ export function loadApex(): Listed[] {
       const t = r.data?.[0];
       const mark = num(t?.markPrice) || num(t?.lastPrice);
       if (!t || !(mark > 0)) return;
-      out.push(row('apex', sym, mark, num(t.turnover24h), num(t.openInterest) * mark, APEX_FEES, false, t.fundingRate != null ? perInterval(num(t.fundingRate), 1) : NO_FUNDING));
+      out.push(row('apex', sym, mark, num(t.turnover24h), oneSided(num(t.openInterest) * mark), APEX_FEES, false, t.fundingRate != null ? perInterval(num(t.fundingRate), 1) : NO_FUNDING));
     });
     return out;
   });

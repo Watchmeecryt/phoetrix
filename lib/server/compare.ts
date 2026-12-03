@@ -59,6 +59,11 @@ function num(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
+/** Halve a two-sided official OI figure so each position is counted once, matching Variational, CoinGecko and DefiLlama. */
+function oneSided(oi: number): number {
+  return oi > 0 ? oi / 2 : 0;
+}
+
 async function safe<T>(p: Promise<T>): Promise<T | null> {
   try { return await p; } catch { return null; }
 }
@@ -114,7 +119,8 @@ async function loadHyperliquid(): Promise<Listed[]> {
           native,
           mark,
           volume24h: num(c.dayNtlVlm),
-          oiUsd: num(c.openInterest) * mark,
+          // openInterest is long+short in coin units; count each contract once.
+          oiUsd: oneSided(num(c.openInterest) * mark),
           fundingHourly: hourly,
           fundingYearly: hourly == null ? null : hourly * 24 * 365,
           fees: HL_FEES,
@@ -209,7 +215,8 @@ async function loadExtended(): Promise<Listed[]> {
         native,
         mark,
         volume24h: num(st.dailyVolume),
-        oiUsd: num(st.openInterest),
+        // marketStats.openInterest is USD and two-sided.
+        oiUsd: oneSided(num(st.openInterest)),
         fundingHourly: hourly,
         fundingYearly: hourly == null ? null : hourly * 24 * 365,
         fees,
@@ -359,7 +366,7 @@ async function oiBinance(symbol: string): Promise<number | null> {
 
 async function loadBybit(): Promise<Listed[]> {
   return cached('compare:bb-board', 60_000, async () => {
-    const r = await extGet<{ result?: { list?: { symbol: string; markPrice?: string; turnover24h?: string; openInterestValue?: string; fundingRate?: string; deliveryTime?: string }[] } }>('https://api.bybit.com/v5/market/tickers?category=linear');
+    const r = await extGet<{ result?: { list?: { symbol: string; markPrice?: string; turnover24h?: string; openInterestValue?: string; singleOpenInterestValue?: string; fundingRate?: string; deliveryTime?: string }[] } }>('https://api.bybit.com/v5/market/tickers?category=linear');
     const out: Listed[] = [];
     for (const t of r.result?.list ?? []) {
       const native = t.symbol;
@@ -375,7 +382,8 @@ async function loadBybit(): Promise<Listed[]> {
         native,
         mark,
         volume24h: num(t.turnover24h),
-        oiUsd: num(t.openInterestValue),
+        // openInterestValue is long+short; singleOpenInterestValue is one side.
+        oiUsd: t.singleOpenInterestValue != null ? num(t.singleOpenInterestValue) : oneSided(num(t.openInterestValue)),
         fundingHourly: fund.hourly,
         fundingYearly: fund.yearly,
         fees: BB_FEES,
@@ -528,7 +536,7 @@ async function loadRisex(): Promise<Listed[]> {
       if (!native || m.active === false || !(mark > 0)) continue;
       const hours = num(m.funding_interval) / 3.6e12 || 1;
       const f = m.current_funding_rate != null ? perInterval(num(m.current_funding_rate), hours) : { fundingHourly: null, fundingYearly: null };
-      out.push({ venue: 'risex', canon: canon(native), native, mark, volume24h: num(m.quote_volume_24h), oiUsd: num(m.open_interest) * mark, ...f, fees: RISE_FEES, isRwa: false, extra: { marketId: m.market_id } });
+      out.push({ venue: 'risex', canon: canon(native), native, mark, volume24h: num(m.quote_volume_24h), oiUsd: oneSided(num(m.open_interest) * mark), ...f, fees: RISE_FEES, isRwa: false, extra: { marketId: m.market_id } });
     }
     return out;
   });
@@ -547,7 +555,7 @@ async function loadPacifica(): Promise<Listed[]> {
       // Spot pairs such as SOL-USDC share this feed; keep perps only.
       if (!native || native.includes('-') || !(mark > 0)) continue;
       const f = m.funding != null ? perInterval(num(m.funding), 1) : { fundingHourly: null, fundingYearly: null };
-      out.push({ venue: 'pacifica', canon: canon(native), native, mark, volume24h: num(m.volume_24h), oiUsd: num(m.open_interest) * mark, ...f, fees: PAC_FEES, isRwa: false });
+      out.push({ venue: 'pacifica', canon: canon(native), native, mark, volume24h: num(m.volume_24h), oiUsd: oneSided(num(m.open_interest) * mark), ...f, fees: PAC_FEES, isRwa: false });
     }
     return out;
   });
@@ -569,7 +577,7 @@ async function loadBackpack(): Promise<Listed[]> {
       const mark = num(m.markPrice);
       if (!(mark > 0)) continue;
       const f = m.fundingRate != null ? perInterval(num(m.fundingRate), 1) : { fundingHourly: null, fundingYearly: null };
-      out.push({ venue: 'backpack', canon: canon(m.symbol), native: m.symbol, mark, volume24h: vol.get(m.symbol) ?? 0, oiUsd: (oiBy.get(m.symbol) ?? 0) * mark, ...f, fees: BP_FEES, isRwa: false });
+      out.push({ venue: 'backpack', canon: canon(m.symbol), native: m.symbol, mark, volume24h: vol.get(m.symbol) ?? 0, oiUsd: oneSided((oiBy.get(m.symbol) ?? 0) * mark), ...f, fees: BP_FEES, isRwa: false });
     }
     return out;
   });
@@ -608,7 +616,7 @@ async function oiAster(symbol: string): Promise<number | null> {
   });
 }
 
-type PdxRow = { symbol?: string; mark_price?: string; volume_24h?: string; open_interest?: string; funding_rate?: string; funding_interval_minutes?: number };
+type PdxRow = { symbol?: string; mark_price?: string; volume_24h?: string; open_interest?: string; open_interest_long?: string; open_interest_short?: string; funding_rate?: string; funding_interval_minutes?: number };
 
 /** Paradex: one call for every market. Volume is USD, OI is in base units, funding is per its own interval (8h). */
 async function loadParadex(): Promise<Listed[]> {
@@ -622,7 +630,7 @@ async function loadParadex(): Promise<Listed[]> {
       if (!(mark > 0)) continue;
       const hours = (m.funding_interval_minutes ?? 480) / 60;
       const f = m.funding_rate != null ? perInterval(num(m.funding_rate), hours) : { fundingHourly: null, fundingYearly: null };
-      out.push({ venue: 'paradex', canon: canon(native), native, mark, volume24h: num(m.volume_24h), oiUsd: num(m.open_interest) * mark, ...f, fees: PDX_FEES, isRwa: false });
+      out.push({ venue: 'paradex', canon: canon(native), native, mark, volume24h: num(m.volume_24h), oiUsd: (m.open_interest_long != null ? num(m.open_interest_long) : oneSided(num(m.open_interest))) * mark, ...f, fees: PDX_FEES, isRwa: false });
     }
     return out;
   });
