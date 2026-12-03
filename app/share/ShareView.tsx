@@ -6,6 +6,7 @@ import { LocalTime } from '@/components/LocalTime';
 import { useApi } from '@/components/useApi';
 import { fmtSharePct, sharePctTickDecimals, usd } from '@/lib/fmt';
 import type { ShareHistory } from '@/lib/boardTypes';
+import { VENUE_COUNT } from '@/lib/venues';
 
 const fmtT = (t: number) => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const fmtD = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -44,13 +45,13 @@ export function ShareView() {
       <div className="hero">
         <div>
           <h2>Phoenix market share</h2>
-          <p>How much of the open interest and volume on {data ? data.volumeVenues : 13} perp venues sits on Phoenix, recorded about once an hour.{data?.startedAt ? <> Collecting since <b><LocalTime t={data.startedAt} /></b>.</> : null}</p>
+          <p>How much of the open interest and volume on {data?.volumeVenues ?? data?.venues ?? VENUE_COUNT} perp venues sits on Phoenix, recorded about once an hour.{data?.startedAt ? <> Collecting since <b><LocalTime t={data.startedAt} /></b>.</> : null}</p>
         </div>
       </div>
 
       <div className="grid g-kpi">
-        <Kpi label="Open interest share" tip={`Phoenix open interest as a share of all open interest on the ${data?.oiVenues ?? ''} venues that publish it for every market.`} value={fmtSharePct(last?.oi)} sub="all markets" />
-        <Kpi label="Volume share" tip={`Phoenix 24h volume as a share of the 24h volume on all ${data?.volumeVenues ?? ''} venues.`} value={fmtSharePct(last?.volume)} sub="all markets, 24h" />
+        <Kpi label="Open interest share" tip={`Phoenix open interest as a share of all open interest on the ${data?.oiVenues ?? ''} venues that publish it.`} value={fmtSharePct(last?.oi)} sub="all markets" />
+        <Kpi label="Volume share" tip={`Phoenix 24h volume as a share of the 24h volume on all ${data?.volumeVenues ?? data?.venues ?? VENUE_COUNT} venues.`} value={fmtSharePct(last?.volume)} sub="all markets, 24h" />
         <Kpi label="Points recorded" value={data ? String(data.points.length) : '—'} sub={data?.startedAt ? <>since <LocalTime t={data.startedAt} /></> : 'starting now'} />
         <Kpi label="Next point" value={nextAt ? <LocalTime t={nextAt} withDate={false} /> : '—'} sub="about every hour" />
       </div>
@@ -84,7 +85,7 @@ export function ShareView() {
       <Panel snapshot={false} title="How this works" pad>
         <div className="how">
           <p><b>What is counted.</b> Phoenix’s open interest or volume divided by the total across every venue in the compare page. The “all markets” line adds up each venue’s whole book; each market chip is a market Phoenix lists that has a recorded share, and compares that one market only.</p>
-          <p><b>Open interest total.</b> It covers the {data?.oiVenues ?? 11} venues that publish open interest for every market in one call. Binance and Aster don’t, so they are left out of open-interest shares and counted in volume shares.</p>
+          <p><b>Open interest total.</b> It covers the {data?.oiVenues ?? ''} venues that publish open interest.{data?.oiOmitted?.length ? <> {data.oiOmitted.join(', ')} {data.oiOmitted.length === 1 ? 'is' : 'are'} left out of the open-interest total and still counted in volume shares.</> : null}</p>
           <p><b>Honest history.</b> Recording started on the date shown above and adds a point about every hour. Earlier days are not backfilled with guesses. The Phoenix-only chart is the exception: it is Phoenix’s own published daily history, labelled as such.</p>
           <p><b>Times</b> are shown in your own timezone. The data is also available as JSON at <code>/api/v1/share-history</code>.</p>
         </div>

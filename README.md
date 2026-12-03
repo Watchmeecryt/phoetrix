@@ -104,7 +104,9 @@ Every market where Phoenix is first, or second or third, against the other venue
 
 ### 📉 Phoenix market share (`/share`)
 
-Phoenix's share of open interest and volume across the 25 compare venues, with a point recorded about every hour, for all markets together and for every market Phoenix lists that has a recorded share. The chart starts the moment recording starts and says **"collecting since …"**; nothing earlier is made up. Below it, a clearly labelled **Phoenix-only** chart shows Phoenix's own real daily volume and open interest from its public exchange stats (not a share). History is stored in `CACHE_DIR`, so it survives redeploys. Times are shown in your timezone.
+Phoenix's share of open interest and volume across every venue on the compare page, with a point recorded about every hour, for all markets together and for every market Phoenix lists that has a recorded share. The count on the page and in the API comes from the live venue list, not a fixed number. The chart starts the moment recording starts and says **"collecting since …"**; nothing earlier is made up. Below it, a clearly labelled **Phoenix-only** chart shows Phoenix's own real daily volume and open interest from its public exchange stats (not a share). History is stored in `CACHE_DIR`, so it survives redeploys. Times are shown in your timezone.
+
+Recording began on 2 December 2026 across the original 13 venues. From 3 December 2026, each new hourly point includes every venue on the compare page. Earlier points are left as they were, so the all-markets share can step down when the set grows; that is a change in coverage, not a sudden drop in Phoenix open interest or volume. Venues with no open-interest feed (currently Jupiter Perps) are left out of the open-interest total and still counted in volume.
 
 ### 🖼️ Share cards
 

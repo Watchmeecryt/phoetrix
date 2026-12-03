@@ -13,7 +13,11 @@ export async function GET(req: Request) {
       version: 1,
       collectingSince: h.startedAt ? new Date(h.startedAt).toISOString() : null,
       intervalMinutes: h.everyMs / 60_000,
-      note: 'Phoenix share of the compare venues in percent, one point about every hour, recorded live from the moment collection started. Nothing before collectingSince is estimated. phoenixDaily is Phoenix-only history (not a share) from Phoenix exchange stats.',
+      note: 'Phoenix share of the compare venues in percent, one point about every hour, recorded live from the moment collection started. Nothing before collectingSince is estimated. venues is the live compare list. volumeVenues and oiVenues are how many venues the latest point used. oiOmitted is left out of the open-interest total (no feed, still loading, or missing). phoenixDaily is Phoenix-only history (not a share) from Phoenix exchange stats.',
+      venues: h.venues,
+      volumeVenues: h.volumeVenues,
+      oiVenues: h.oiVenues,
+      oiOmitted: h.oiOmitted,
       symbols: h.symbols,
       symbol: symbol || null,
       points: pts.map((p) => ({

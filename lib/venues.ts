@@ -10,6 +10,8 @@ export type VenueMeta = {
   group: VenueGroup;
   /** Official X account handle, without the @. */
   x: string;
+  /** False when the venue has no open-interest feed. Omitted means yes. */
+  hasOpenInterest?: boolean;
 };
 
 export const VENUE_GROUPS: { id: VenueGroup; label: string }[] = [
@@ -29,7 +31,7 @@ export const VENUES: VenueMeta[] = [
   { id: 'aster', name: 'Aster', logo: '/venues/aster.png', site: 'https://www.asterdex.com', color: '#d4a017', group: 'onchain', x: 'Aster_DEX' },
   { id: 'paradex', name: 'Paradex', logo: '/venues/paradex.png', site: 'https://www.paradex.trade', color: '#a3e635', group: 'onchain', x: 'paradex' },
   { id: 'popdex', name: 'PopDEX', logo: '/venues/popdex.png', site: 'https://popdex.xyz', color: '#6a5cff', group: 'onchain', x: 'popdex_' },
-  { id: 'jupiter', name: 'Jupiter Perps', logo: '/venues/jupiter.png', site: 'https://jup.ag/perps', color: '#c7f284', group: 'onchain', x: 'JupiterExchange' },
+  { id: 'jupiter', name: 'Jupiter Perps', logo: '/venues/jupiter.png', site: 'https://jup.ag/perps', color: '#c7f284', group: 'onchain', x: 'JupiterExchange', hasOpenInterest: false },
   { id: 'derive', name: 'Derive', logo: '/venues/derive.png', site: 'https://www.derive.xyz', color: '#fa6e44', group: 'onchain', x: 'DeriveXYZ' },
   { id: 'qfex', name: 'QFEX', logo: '/venues/qfex.png', site: 'https://www.qfex.com', color: '#38a8a4', group: 'onchain', x: 'qfex' },
   { id: 'edgex', name: 'edgeX', logo: '/venues/edgex.png', site: 'https://pro.edgex.exchange', color: '#22fd73', group: 'onchain', x: 'edgeX_exchange' },
@@ -46,6 +48,9 @@ export const VENUES: VenueMeta[] = [
 ];
 
 export const VENUE_BY_ID = Object.fromEntries(VENUES.map((v) => [v.id, v])) as Record<VenueId, VenueMeta>;
+export const VENUE_COUNT = VENUES.length;
+export const venueHasOpenInterest = (id: VenueId) => VENUE_BY_ID[id].hasOpenInterest !== false;
+export const OI_VENUE_COUNT = VENUES.filter((v) => v.hasOpenInterest !== false).length;
 
 export function venueOrder(id: VenueId) {
   return VENUES.findIndex((v) => v.id === id);

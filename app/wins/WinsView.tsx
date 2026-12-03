@@ -4,7 +4,7 @@ import { Panel, Kpi, Pager, Seg, Skeleton, Sym, Tip } from '@/components/ui';
 import { LocalTime } from '@/components/LocalTime';
 import { useApi } from '@/components/useApi';
 import { CATEGORIES, WIN_METRICS, type Category, type Rank, type WinMetric, type WinRow, type WinsPayload } from '@/lib/boardTypes';
-import { VENUE_BY_ID } from '@/lib/venues';
+import { VENUE_BY_ID, VENUE_COUNT } from '@/lib/venues';
 import { price, usd } from '@/lib/fmt';
 import Link from 'next/link';
 
@@ -46,7 +46,7 @@ export function WinsView() {
       <div className="hero">
         <div>
           <h2>Where Phoenix wins</h2>
-          <p>Every market where Phoenix comes first, or close to it, against {data ? data.venueCount - 1 : 12} other venues: cheapest funding for longs and for shorts, tightest spread, open interest and volume.</p>
+          <p>Every market where Phoenix comes first, or close to it, against {data ? data.venueCount - 1 : VENUE_COUNT - 1} other venues: cheapest funding for longs and for shorts, tightest spread, open interest and volume.</p>
         </div>
       </div>
 

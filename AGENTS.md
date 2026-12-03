@@ -14,7 +14,7 @@ export PHOETRIX_URL=https://your-phoetrix-host
 | --- | --- |
 | `/api/v1/compare?symbol=BTC` | One market across every venue that lists it: price, 24h volume, open interest, funding (yearly and hourly), spread, fees, and Phoenix's rank for each. |
 | `/api/v1/wins` | Markets where Phoenix is #1 (or top 3) on cheapest funding for longs, best funding for shorts, tightest spread, open interest and volume. |
-| `/api/v1/share-history` | Phoenix's share of open interest and volume across the venues, one point about every hour from the day collection started, plus Phoenix's own daily volume and open interest. |
+| `/api/v1/share-history` | Phoenix's share of open interest and volume across every venue on the compare page, one point about every hour from the day collection started, plus Phoenix's own daily volume and open interest. The reply includes `venues` (the live list), `volumeVenues`, `oiVenues` and `oiOmitted`. |
 
 ### Examples that work as written
 
@@ -46,7 +46,7 @@ curl -s "$PHOETRIX_URL/api/v1/share-history?symbol=BTC"
 - Ranks: 1 is best. `fundLong` ranks the lowest funding first (cheapest for longs). `fundShort` ranks the highest first (best for shorts).
 - Funding is a percent per year (`fundingYearlyPct`). Spread and fees are basis points (1 bp = 0.01%). Money is US dollars. Times are ISO 8601 UTC.
 - Spread ranks exist only for the busiest markets (listed in `spreadMarkets`). Open-interest ranks leave out venues with no bulk open-interest feed.
-- `share-history` starts empty and fills in from the moment collection began (`collectingSince`). Nothing earlier is estimated. `phoenixDaily` is Phoenix-only real history and is not a share.
+- `share-history` starts empty and fills in from the moment collection began (`collectingSince`). Nothing earlier is estimated. `venues` is the live compare list; `volumeVenues` and `oiVenues` are the counts used on the latest point. `phoenixDaily` is Phoenix-only real history and is not a share.
 
 ### Caching and politeness
 

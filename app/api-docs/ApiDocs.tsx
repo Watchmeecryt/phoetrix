@@ -20,27 +20,27 @@ const EPS: Ep[] = [
   "phoenixRanks": {
     "openInterest": {
       "rank": 10,
-      "of": 13,
+      "of": 25,
       "leader": "binance"
     },
     "volume24h": {
       "rank": 9,
-      "of": 13,
+      "of": 25,
       "leader": "binance"
     },
     "spread": {
       "rank": 5,
-      "of": 13,
+      "of": 25,
       "leader": "hyperliquid"
     },
     "fundingCheapestForLongs": {
       "rank": 8,
-      "of": 13,
+      "of": 25,
       "leader": "bybit"
     },
     "fundingBestForShorts": {
       "rank": 6,
-      "of": 13,
+      "of": 25,
       "leader": "risex"
     }
   },
@@ -153,7 +153,7 @@ const EPS: Ep[] = [
   },
   {
     path: '/api/v1/share-history', title: 'Phoenix market share history', cache: '2 minutes',
-    what: 'Phoenix’s share of open interest and volume across the compare venues, one point about every hour from the day collection started, plus Phoenix’s own daily volume and open interest.',
+    what: 'Phoenix’s share of open interest and volume across every venue on the compare page, one point about every hour from the day collection started, plus Phoenix’s own daily volume and open interest. venues is the live list; volumeVenues and oiVenues are the counts used on the latest point.',
     params: [
       { name: 'symbol', desc: 'One of the tracked markets (listed in the response) for that market’s share. Without it you get the all-markets share.' },
       { name: 'since', desc: 'Only points after this time, in milliseconds since 1970. Optional.' },
@@ -163,6 +163,12 @@ const EPS: Ep[] = [
   "version": 1,
   "collectingSince": "2026-12-02T15:31:40.056Z",
   "intervalMinutes": 60,
+  "venues": 25,
+  "volumeVenues": 25,
+  "oiVenues": 24,
+  "oiOmitted": [
+    "Jupiter Perps"
+  ],
   "symbols": [
     "BTC",
     "ETH",

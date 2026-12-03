@@ -6,7 +6,7 @@ export const WIN_METRICS: { id: WinMetric; label: string; short: string; tip: st
   { id: 'fundLong', label: 'Cheapest funding for longs', short: 'Longs', tip: 'Rank of Phoenix by yearly funding, lowest first. #1 means a long position pays the least (or earns the most) on Phoenix.' },
   { id: 'fundShort', label: 'Best funding for shorts', short: 'Shorts', tip: 'Rank of Phoenix by yearly funding, highest first. #1 means a short position earns the most (or pays the least) on Phoenix.' },
   { id: 'spread', label: 'Tightest spread', short: 'Spread', tip: 'Rank of Phoenix by order-book spread, tightest first. Measured live on the busiest markets only.' },
-  { id: 'oi', label: 'Open interest', short: 'OI', tip: 'Rank of Phoenix by open interest, largest first, among venues that publish it for every market.' },
+  { id: 'oi', label: 'Open interest', short: 'OI', tip: 'Rank of Phoenix by open interest, largest first, among venues that publish open interest.' },
   { id: 'volume', label: 'Volume', short: 'Volume', tip: 'Rank of Phoenix by 24-hour volume, largest first.' },
 ];
 export const CATEGORIES = ['Crypto', 'Stocks', 'ETFs', 'Commodities', 'FX'] as const;
@@ -39,9 +39,13 @@ export type SharePoint = { t: number; oi: number | null; volume: number | null; 
 export type ShareHistory = {
   startedAt: number | null;
   everyMs: number;
-  /** Venues counted in each total. */
+  /** Venues in the live compare list (lib/venues). */
+  venues: number;
+  /** Venues counted in each total on the latest point. */
   oiVenues: number;
   volumeVenues: number;
+  /** Display names of listed venues left out of the open-interest total. */
+  oiOmitted: string[];
   symbols: string[];
   points: SharePoint[];
   /** Phoenix-only daily history from Phoenix's own exchange stats (not a share). */
