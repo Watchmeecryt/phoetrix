@@ -1,5 +1,5 @@
 import 'server-only';
-import { cached, extGet, peek, phoenixGet } from './cache';
+import { cached, dropCache, extGet, peek, phoenixGet, writeCache } from './cache';
 import { getMarkets } from './phoenix';
 import { VENUES, venueOrder, buildSymbolResolver, stripSymbol, type VenueId } from '@/lib/venues';
 
@@ -333,7 +333,7 @@ async function bnGet<T>(path: string): Promise<T> {
 }
 
 async function loadBinance(): Promise<Listed[]> {
-  return cached('compare:bn-board', 60_000, async () => {
+  const rows = await cached('compare:bn-board', 60_000, async () => {
     const [info, tickers, prem] = await Promise.all([
       bnGet<{ symbols?: { symbol: string; status: string; contractType: string; quoteAsset: string }[] }>('/fapi/v1/exchangeInfo'),
       bnGet<{ symbol: string; quoteVolume?: string; lastPrice?: string }[] | { symbol: string; quoteVolume?: string; lastPrice?: string }>('/fapi/v1/ticker/24hr'),
@@ -370,6 +370,7 @@ async function loadBinance(): Promise<Listed[]> {
     }
     return out;
   });
+  return attachOpenInterest(rows, 'bn');
 }
 
 async function bookBinance(symbol: string): Promise<BookMetrics | null> {
@@ -380,6 +381,8 @@ async function bookBinance(symbol: string): Promise<BookMetrics | null> {
 }
 
 async function oiBinance(symbol: string): Promise<number | null> {
+  const all = peek<Record<string, number>>('compare:bn-oi-all')?.value;
+  if (all && all[symbol] != null) return all[symbol];
   return cached(`compare-oi:bn:${symbol}`, 20_000, async () => {
     const r = await bnGet<{ openInterest?: string }>(`/fapi/v1/openInterest?symbol=${encodeURIComponent(symbol)}`);
     const base = num(r.openInterest);
@@ -583,9 +586,9 @@ async function loadBackpack(): Promise<Listed[]> {
   });
 }
 
-/** Aster: Binance-style. Bulk tickers, mark and funding; OI needs one call per market, so it is filled in for the selected market only. */
+/** Aster: Binance-style. Bulk tickers, mark and funding. OI is per-symbol only, filled in the background across every market. */
 async function loadAster(): Promise<Listed[]> {
-  return cached('compare:as-board', 60_000, async () => {
+  const rows = await cached('compare:as-board', 60_000, async () => {
     const [tick, prem, info] = await Promise.all([
       extGet<{ symbol: string; quoteVolume?: string }[]>(`${AS}/ticker/24hr`),
       extGet<{ symbol: string; markPrice?: string; lastFundingRate?: string }[]>(`${AS}/premiumIndex`),
@@ -603,9 +606,12 @@ async function loadAster(): Promise<Listed[]> {
     }
     return out;
   });
+  return attachOpenInterest(rows, 'as');
 }
 
 async function oiAster(symbol: string): Promise<number | null> {
+  const all = peek<Record<string, number>>('compare:as-oi-all')?.value;
+  if (all && all[symbol] != null) return all[symbol];
   return cached(`compare-oi:as:${symbol}`, 30_000, async () => {
     const r = await extGet<{ openInterest?: string }>(`${AS}/openInterest?symbol=${encodeURIComponent(symbol)}`);
     const base = num(r.openInterest);
@@ -705,6 +711,83 @@ function buildGaps(byCanon: Map<string, Listed[]>, logos: Map<string, { name?: s
   return out.sort((a, b) => b.gapYearly - a.gapYearly).slice(0, 40);
 }
 
+
+const OI_CONCURRENCY = 12;
+
+function attachOpenInterest(rows: Listed[], kind: 'bn' | 'as'): Listed[] {
+  const key = kind === 'bn' ? 'compare:bn-oi-all' : 'compare:as-oi-all';
+  const oi = peek<Record<string, number>>(key)?.value;
+  if (!oi) {
+    void fillOpenInterest(kind, rows.map((m) => m.native));
+    return rows;
+  }
+  return rows.map((m) => {
+    const base = oi[m.native];
+    if (!(base > 0)) return m;
+    const extra = { ...(m.extra ?? {}) };
+    delete extra.oiPending;
+    return { ...m, oiUsd: base * m.mark, extra };
+  });
+}
+
+async function poolMap<T>(items: T[], n: number, fn: (x: T) => Promise<void>) {
+  let i = 0;
+  await Promise.all(Array.from({ length: Math.max(1, n) }, async () => {
+    while (i < items.length) {
+      const x = items[i++];
+      try { await fn(x); } catch { /* one missed market must not stop the rest */ }
+    }
+  }));
+}
+
+async function fetchOiMap(kind: 'bn' | 'as', symbols: string[]): Promise<Record<string, number>> {
+  const out: Record<string, number> = {};
+  await poolMap(symbols, OI_CONCURRENCY, async (symbol) => {
+    let base: number | null = null;
+    if (kind === 'bn') {
+      const host = bnHost || BN_HOSTS[0];
+      try {
+        const r = await extGet<{ openInterest?: string }>(`${host}/fapi/v1/openInterest?symbol=${encodeURIComponent(symbol)}`, undefined, 5000);
+        if (!bnHost) bnHost = host;
+        const n = num(r.openInterest);
+        base = n > 0 ? n : null;
+      } catch {
+        const fallback = await oiBinance(symbol).catch(() => null);
+        base = fallback;
+      }
+    } else {
+      const r = await extGet<{ openInterest?: string }>(`${AS}/openInterest?symbol=${encodeURIComponent(symbol)}`, undefined, 8000);
+      const n = num(r.openInterest);
+      base = n > 0 ? n : null;
+    }
+    if (base != null && base > 0) {
+      out[symbol] = base;
+      writeCache(`compare-oi:${kind}:${symbol}`, kind === 'bn' ? 20_000 : 30_000, base);
+    }
+  });
+  return out;
+}
+
+async function fillOpenInterest(kind: 'bn' | 'as', symbols: string[]): Promise<Record<string, number>> {
+  const key = kind === 'bn' ? 'compare:bn-oi-all' : 'compare:as-oi-all';
+  if (!symbols.length) return peek<Record<string, number>>(key)?.value ?? {};
+  return cached(key, 60_000, async () => {
+    const map = await fetchOiMap(kind, symbols);
+    dropCache('compare:grouped');
+    dropCache('compare:ALL');
+    dropCache('compare:venue-cards');
+    return map;
+  });
+}
+
+/** Background fill of Binance and Aster per-market OI (neither venue publishes an all-market snapshot). */
+export async function refreshOpenInterest(): Promise<void> {
+  const { packs } = await loadGrouped();
+  const bn = packFor(packs, 'binance').map((m) => m.native);
+  const as = packFor(packs, 'aster').map((m) => m.native);
+  await Promise.all([fillOpenInterest('bn', bn), fillOpenInterest('as', as)]);
+}
+
 function summarise(list: Listed[]): VenueSummary | null {
   if (!list.length) return null;
   const venue = list[0].venue;
@@ -712,8 +795,8 @@ function summarise(list: Listed[]): VenueSummary | null {
   return {
     venue,
     volume24h: list.reduce((s, m) => s + m.volume24h, 0),
-    // Binance has no public all-market OI snapshot — leave the venue total blank rather than a partial sum.
-    oiUsd: list[0].extra?.oiPending ? null : list.reduce((s, m) => s + m.oiUsd, 0),
+    // Sum reported OI. If every market is still waiting on a per-symbol OI call, leave the total blank.
+    oiUsd: list.some((m) => m.oiUsd > 0) || !list.some((m) => m.extra?.oiPending) ? list.reduce((s, m) => s + m.oiUsd, 0) : null,
     marketCount: list.length,
     rwaCount: rwaKnown ? list.filter((m) => m.isRwa).length : null,
     fees: list[0].fees,
@@ -836,68 +919,108 @@ export async function loadGrouped(): Promise<Grouped> {
 
 export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
   const wantKey = canon(symbol || 'BTC');
-  return cached(`compare:${wantKey}`, 20_000, async () => {
-    const { packs, resolve, byCanon, logos } = await loadGrouped();
-    const want = resolve(symbol || 'BTC');
-    const shared = sharedMarkets(byCanon, logos);
+  const key = `compare:${wantKey}`;
+  const hit = peek<ComparePayload>(key);
+  const age = hit ? Date.now() - hit.at : Infinity;
+  if (hit && age < 20_000) return hit.value;
+  if (hit && age < 6 * 3600_000) {
+    void onceBuild(symbol, 'fetch').then((full) => writeCache(key, 20_000, full));
+    return hit.value;
+  }
+  const fast = await onceBuild(symbol, 'peek');
+  writeCache(key, 20_000, fast);
+  void onceBuild(symbol, 'fetch').then((full) => writeCache(key, 20_000, full));
+  return fast;
+}
 
-    const selected = byCanon.has(want) && (byCanon.get(want)?.length ?? 0) >= 1 ? want : (shared[0]?.symbol ?? want);
-    const picks = byCanon.get(selected) ?? [];
+const gBuild = globalThis as unknown as { __ptCmpBuild?: Map<string, Promise<ComparePayload>> };
+function onceBuild(symbol: string, mode: 'peek' | 'fetch'): Promise<ComparePayload> {
+  const k = `${canon(symbol)}:${mode}`;
+  const map = (gBuild.__ptCmpBuild ??= new Map());
+  const running = map.get(k);
+  if (running) return running;
+  const p = buildCompare(symbol, mode).finally(() => map.delete(k));
+  map.set(k, p);
+  p.catch(() => {});
+  return p;
+}
 
-    const built = await Promise.all(picks.map(async (m) => {
-      let book: BookMetrics | null = null;
-      let fundingHourly = m.fundingHourly;
-      let fundingYearly = m.fundingYearly;
-      let oiUsd = m.oiUsd;
-      let fees = m.fees;
-      if (m.venue === 'phoenix') book = await safe(bookPhoenix(m.native));
-      else if (m.venue === 'hyperliquid') book = await safe(bookHl(m.native));
-      else if (m.venue === 'lighter') {
-        const id = num(m.extra?.marketId);
-        if (id) {
-          const [b, f] = await Promise.all([safe(bookLighter(id)), safe(fundingLighter(id))]);
-          book = b;
-          if (f) { fundingHourly = f.hourly; fundingYearly = f.yearly; }
-        }
-      } else if (m.venue === 'extended') {
-        if (!m.extra?.isRfq) book = await safe(bookExtended(m.native));
-      } else if (m.venue === 'binance') {
-        const [b, oi] = await Promise.all([safe(bookBinance(m.native)), safe(oiBinance(m.native))]);
-        book = b;
-        if (oi != null) oiUsd = oi * m.mark;
-      } else if (m.venue === 'aster') {
-        const [oi, b] = await Promise.all([safe(oiAster(m.native)), safe(bookAster(m.native))]);
-        if (oi != null) oiUsd = oi * m.mark;
-        book = b;
-        fees = asterFees(m.native, !!picks.find((x) => x.venue === 'phoenix')?.isRwa);
-      } else if (m.venue === 'variational') {
-        book = variationalQuote(m.extra?.quotes as VarListing['quotes']);
-      } else if (m.venue === 'risex') {
-        if (m.extra?.marketId) book = await safe(bookRisex(String(m.extra.marketId)));
-      } else if (m.venue === 'pacifica') {
-        book = await safe(bookPacifica(m.native));
-      } else if (m.venue === 'backpack') {
-        book = await safe(bookBackpack(m.native));
-      } else if (m.venue === 'paradex') {
-        book = await safe(bookParadex(m.native));
-      } else if (m.venue === 'bybit') {
-        book = await safe(bookBybit(m.native));
-      } else if (m.venue === 'okx') {
-        const [b, f] = await Promise.all([safe(bookOkx(m.native, num(m.extra?.ctVal) || 1)), safe(fundingOkx(m.native))]);
-        book = b;
-        if (f) { fundingHourly = f.hourly; fundingYearly = f.yearly; }
-      }
-      const longOiUsd = m.venue === 'variational' ? num(m.extra?.longOi) : null;
-      const shortOiUsd = m.venue === 'variational' ? num(m.extra?.shortOi) : null;
-      return { venue: m.venue, native: m.native, mark: m.mark, volume24h: m.volume24h, oiUsd, fundingHourly, fundingYearly, fees, longOiUsd, shortOiUsd, book, bookNote: m.venue === 'variational' ? VAR_NOTE : m.venue === 'pacifica' ? PAC_NOTE : null };
-    }));
-    const rows: VenueMarket[] = built.sort((a, b) => venueOrder(a.venue) - venueOrder(b.venue));
+async function enrichRow(m: Listed, picks: Listed[], mode: 'peek' | 'fetch'): Promise<VenueMarket> {
+  const take = async <T,>(cacheKey: string, fn: () => Promise<T | null>): Promise<T | null> => {
+    if (mode === 'peek') {
+      const hit = peek<T | null>(cacheKey);
+      if (!hit) void fn().catch(() => {});
+      return hit?.value ?? null;
+    }
+    return safe(fn());
+  };
+  let book: BookMetrics | null = null;
+  let fundingHourly = m.fundingHourly;
+  let fundingYearly = m.fundingYearly;
+  let oiUsd = m.oiUsd;
+  let fees = m.fees;
+  if (m.venue === 'phoenix') book = await take(`compare-book:phoenix:${m.native}`, () => bookPhoenix(m.native));
+  else if (m.venue === 'hyperliquid') book = await take(`compare-book:hl:${m.native}`, () => bookHl(m.native));
+  else if (m.venue === 'lighter') {
+    const id = num(m.extra?.marketId);
+    if (id) {
+      const [b, f] = await Promise.all([
+        take(`compare-book:lt:${id}`, () => bookLighter(id)),
+        take(`compare-fund:lt:${id}`, () => fundingLighter(id)),
+      ]);
+      book = b;
+      if (f) { fundingHourly = f.hourly; fundingYearly = f.yearly; }
+    }
+  } else if (m.venue === 'extended') {
+    if (!m.extra?.isRfq) book = await take(`compare-book:ex:${m.native}`, () => bookExtended(m.native));
+  } else if (m.venue === 'binance') {
+    const [b, oi] = await Promise.all([
+      take(`compare-book:bn:${m.native}`, () => bookBinance(m.native)),
+      take(`compare-oi:bn:${m.native}`, () => oiBinance(m.native)),
+    ]);
+    book = b;
+    if (oi != null) oiUsd = oi * m.mark;
+  } else if (m.venue === 'aster') {
+    const [oi, b] = await Promise.all([
+      take(`compare-oi:as:${m.native}`, () => oiAster(m.native)),
+      take(`compare-book:as:${m.native}`, () => bookAster(m.native)),
+    ]);
+    if (oi != null) oiUsd = oi * m.mark;
+    book = b;
+    fees = asterFees(m.native, !!picks.find((x) => x.venue === 'phoenix')?.isRwa);
+  } else if (m.venue === 'variational') {
+    book = variationalQuote(m.extra?.quotes as VarListing['quotes']);
+  } else if (m.venue === 'risex') {
+    if (m.extra?.marketId) book = await take(`compare-book:rise:${String(m.extra.marketId)}`, () => bookRisex(String(m.extra?.marketId)));
+  } else if (m.venue === 'pacifica') book = await take(`compare-book:pac:${m.native}`, () => bookPacifica(m.native));
+  else if (m.venue === 'backpack') book = await take(`compare-book:bp:${m.native}`, () => bookBackpack(m.native));
+  else if (m.venue === 'paradex') book = await take(`compare-book:pdx:${m.native}`, () => bookParadex(m.native));
+  else if (m.venue === 'bybit') book = await take(`compare-book:bb:${m.native}`, () => bookBybit(m.native));
+  else if (m.venue === 'okx') {
+    const [b, f] = await Promise.all([
+      take(`compare-book:ok:${m.native}`, () => bookOkx(m.native, num(m.extra?.ctVal) || 1)),
+      take(`compare-fund:ok:${m.native}`, () => fundingOkx(m.native)),
+    ]);
+    book = b;
+    if (f) { fundingHourly = f.hourly; fundingYearly = f.yearly; }
+  }
+  const longOiUsd = m.venue === 'variational' ? num(m.extra?.longOi) : null;
+  const shortOiUsd = m.venue === 'variational' ? num(m.extra?.shortOi) : null;
+  return { venue: m.venue, native: m.native, mark: m.mark, volume24h: m.volume24h, oiUsd, fundingHourly, fundingYearly, fees, longOiUsd, shortOiUsd, book, bookNote: m.venue === 'variational' ? VAR_NOTE : m.venue === 'pacifica' ? PAC_NOTE : null };
+}
 
-    const venues = summariesFromPacks(packs);
-    const loaded = packs.flatMap((p) => (p && p.length ? [p[0].venue] : []));
-    const notListed = loaded.filter((v) => !rows.some((r) => r.venue === v)).sort((a, b) => venueOrder(a) - venueOrder(b));
-    return { at: Date.now(), scope: 'token', venues, markets: shared, selected, rows, leads: buildLeads(rows), notListed, gaps: buildGaps(byCanon, logos) };
-  });
+async function buildCompare(symbol: string, mode: 'peek' | 'fetch'): Promise<ComparePayload> {
+  const { packs, resolve, byCanon, logos } = await loadGrouped();
+  const want = resolve(symbol || 'BTC');
+  const shared = sharedMarkets(byCanon, logos);
+  const selected = byCanon.has(want) && (byCanon.get(want)?.length ?? 0) >= 1 ? want : (shared[0]?.symbol ?? want);
+  const picks = byCanon.get(selected) ?? [];
+  const built = await Promise.all(picks.map((m) => enrichRow(m, picks, mode)));
+  const rows: VenueMarket[] = built.sort((a, b) => venueOrder(a.venue) - venueOrder(b.venue));
+  const venues = summariesFromPacks(packs);
+  const loaded = packs.flatMap((p) => (p && p.length ? [p[0].venue] : []));
+  const notListed = loaded.filter((v) => !rows.some((r) => r.venue === v)).sort((a, b) => venueOrder(a) - venueOrder(b));
+  return { at: Date.now(), scope: 'token', venues, markets: shared, selected, rows, leads: buildLeads(rows), notListed, gaps: buildGaps(byCanon, logos) };
 }
 
 
