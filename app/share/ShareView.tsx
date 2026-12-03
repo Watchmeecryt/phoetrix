@@ -4,12 +4,11 @@ import { TSChart } from '@/components/Chart';
 import { Chips, Kpi, Panel, Seg, Skeleton } from '@/components/ui';
 import { LocalTime } from '@/components/LocalTime';
 import { useApi } from '@/components/useApi';
-import { usd } from '@/lib/fmt';
+import { fmtSharePct, sharePctTickDecimals, usd } from '@/lib/fmt';
 import type { ShareHistory } from '@/lib/boardTypes';
 
 const fmtT = (t: number) => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const fmtD = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-const p2 = (v: number | null | undefined) => (v == null ? '—' : `${v.toFixed(v < 10 ? 2 : 1)}%`);
 
 export function ShareView() {
   const { data, error } = useApi<ShareHistory>('/api/share', { every: 120000, retry: true });
@@ -34,6 +33,11 @@ export function ShareView() {
   const nextAt = last && data ? last.t + data.everyMs : null;
   const toggle = (k: string) => setPicked((cur) => (cur.includes(k) ? (cur.length > 1 ? cur.filter((x) => x !== k) : cur) : [...cur, k]));
   const label = metric === 'oi' ? 'open interest' : 'volume';
+  const fmtY = useMemo(() => {
+    const vals = series.rows.flatMap((r) => series.keys.map((k) => r[k]).filter((v): v is number => v != null && Number.isFinite(v)));
+    const minD = sharePctTickDecimals(vals);
+    return (v: number) => fmtSharePct(v, minD);
+  }, [series]);
 
   return (
     <>
@@ -45,8 +49,8 @@ export function ShareView() {
       </div>
 
       <div className="grid g-kpi">
-        <Kpi label="Open interest share" tip={`Phoenix open interest as a share of all open interest on the ${data?.oiVenues ?? ''} venues that publish it for every market.`} value={p2(last?.oi)} sub="all markets" />
-        <Kpi label="Volume share" tip={`Phoenix 24h volume as a share of the 24h volume on all ${data?.volumeVenues ?? ''} venues.`} value={p2(last?.volume)} sub="all markets, 24h" />
+        <Kpi label="Open interest share" tip={`Phoenix open interest as a share of all open interest on the ${data?.oiVenues ?? ''} venues that publish it for every market.`} value={fmtSharePct(last?.oi)} sub="all markets" />
+        <Kpi label="Volume share" tip={`Phoenix 24h volume as a share of the 24h volume on all ${data?.volumeVenues ?? ''} venues.`} value={fmtSharePct(last?.volume)} sub="all markets, 24h" />
         <Kpi label="Points recorded" value={data ? String(data.points.length) : '—'} sub={data?.startedAt ? <>since <LocalTime t={data.startedAt} /></> : 'starting now'} />
         <Kpi label="Next point" value={nextAt ? <LocalTime t={nextAt} withDate={false} /> : '—'} sub="about every hour" />
       </div>
@@ -55,15 +59,15 @@ export function ShareView() {
         tip="Each point is Phoenix’s share at that moment, taken from the venues’ public APIs. Nothing before the first point is estimated or filled in."
         note={data?.startedAt ? <>Collecting since <LocalTime t={data.startedAt} /></> : undefined}
         right={<Seg label="Measure" value={metric} onChange={setMetric} options={[{ v: 'oi', l: 'Open interest' }, { v: 'volume', l: 'Volume' }]} />}
-        toolbar={data ? <Chips value={picked} onToggle={toggle} options={[{ v: 'Total', l: 'All markets' }, ...data.symbols.map((s) => ({ v: s, l: s }))]} /> : undefined}
+        toolbar={data ? <Chips className="chips-compact" value={picked} onToggle={toggle} options={[{ v: 'Total', l: 'All markets' }, ...data.symbols.map((s) => ({ v: s, l: s }))]} /> : undefined}
         pad>
         {!data ? (error ? <div className="empty">{error}</div> : <Skeleton rows={8} />) : data.points.length < 2 ? (
           <div className="collect">
             <b>Collecting since {data.startedAt ? <LocalTime t={data.startedAt} /> : 'now'}</b>
-            <p>{data.points.length === 1 ? `The first point is in: Phoenix holds ${p2(last?.oi)} of open interest and ${p2(last?.volume)} of volume. ` : 'The first point is being taken. '}The chart draws once a second point arrives{nextAt ? <>, around <LocalTime t={nextAt} withDate={false} /></> : null}. History is kept on the server, so it carries on across updates.</p>
+            <p>{data.points.length === 1 ? `The first point is in: Phoenix holds ${fmtSharePct(last?.oi)} of open interest and ${fmtSharePct(last?.volume)} of volume. ` : 'The first point is being taken. '}The chart draws once a second point arrives{nextAt ? <>, around <LocalTime t={nextAt} withDate={false} /></> : null}. History is kept on the server, so it carries on across updates.</p>
           </div>
         ) : (
-          <TSChart data={series.rows} series={series.keys.map((k) => ({ key: k, name: k === 'Total' ? 'All markets' : k, kind: 'line' as const }))} height={300} fmtY={(v) => `${v.toFixed(v < 10 ? 1 : 0)}%`} fmtX={fmtT} zero legend />
+          <TSChart data={series.rows} series={series.keys.map((k) => ({ key: k, name: k === 'Total' ? 'All markets' : k, kind: 'line' as const }))} height={300} fmtY={fmtY} fmtX={fmtT} zero legend />
         )}
       </Panel>
 
@@ -79,7 +83,7 @@ export function ShareView() {
 
       <Panel snapshot={false} title="How this works" pad>
         <div className="how">
-          <p><b>What is counted.</b> Phoenix’s open interest or volume divided by the total across every venue in the compare page. The “all markets” line adds up each venue’s whole book; the market lines (the five busiest markets Phoenix and others share) compare that one market only.</p>
+          <p><b>What is counted.</b> Phoenix’s open interest or volume divided by the total across every venue in the compare page. The “all markets” line adds up each venue’s whole book; each market chip is a market Phoenix lists that has a recorded share, and compares that one market only.</p>
           <p><b>Open interest total.</b> It covers the {data?.oiVenues ?? 11} venues that publish open interest for every market in one call. Binance and Aster don’t, so they are left out of open-interest shares and counted in volume shares.</p>
           <p><b>Honest history.</b> Recording started on the date shown above and adds a point about every hour. Earlier days are not backfilled with guesses. The Phoenix-only chart is the exception: it is Phoenix’s own published daily history, labelled as such.</p>
           <p><b>Times</b> are shown in your own timezone. The data is also available as JSON at <code>/api/v1/share-history</code>.</p>

@@ -58,3 +58,24 @@ export function heatColor(v: number, max: number) {
 }
 export const explorerTx = (sig: string) => `https://solscan.io/tx/${sig}`;
 export const explorerAddr = (a: string) => `https://solscan.io/account/${a}`;
+
+/** Phoenix share of the venues, in percent. Enough decimals that 0.03% does not become 0.0%, and nearby ticks stay distinct. */
+export function sharePctTickDecimals(values: number[]): number {
+  const nums = values.filter((n) => Number.isFinite(n));
+  if (!nums.length) return 2;
+  const lo = Math.min(...nums);
+  const hi = Math.max(...nums);
+  const span = hi - lo;
+  const scale = span > Math.max(Math.abs(hi), Math.abs(lo)) * 0.05 ? span : Math.max(Math.abs(hi), Math.abs(lo), 1e-6);
+  const step = scale / 5;
+  return Math.max(0, Math.min(4, Math.ceil(-Math.log10(step) - 1e-12)));
+}
+export function fmtSharePct(v: number | null | undefined, minDecimals = 0): string {
+  if (v == null || !Number.isFinite(v)) return '—';
+  if (v === 0) return '0%';
+  const a = Math.abs(v);
+  const adaptive = a >= 10 ? 1 : a >= 0.1 ? 2 : a >= 0.01 ? 3 : 4;
+  const d = Math.max(minDecimals, adaptive);
+  const s = v.toFixed(d).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+  return `${s}%`;
+}

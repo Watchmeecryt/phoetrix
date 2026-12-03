@@ -54,9 +54,9 @@ export function Switch({ on, onChange, label }: { on: boolean; onChange: (v: boo
   );
 }
 
-export function Chips<T extends string>({ value, options, onToggle, readOnly = false }: { value: T[]; options: { v: T; l: string; img?: string | null; color?: string }[]; onToggle: (v: T) => void; readOnly?: boolean }) {
+export function Chips<T extends string>({ value, options, onToggle, readOnly = false, className = '' }: { value: T[]; options: { v: T; l: string; img?: string | null; color?: string }[]; onToggle: (v: T) => void; readOnly?: boolean; className?: string }) {
   return (
-    <div className="chips">
+    <div className={["chips", className].filter(Boolean).join(" ")}>
       {options.map((o) => {
         const on = value.includes(o.v);
         const inner = <>{o.color ? <i style={{ background: o.color }} /> : null}{o.img ? <img src={o.img} alt="" /> : null}{o.l}</>;

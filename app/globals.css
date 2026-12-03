@@ -327,6 +327,9 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13px; }
 .chips button.on, .chips span.on { color: var(--fg); border-color: var(--primary); background: var(--hover); }
 .chips img { width: 14px; height: 14px; }
 .chips i { width: 8px; height: 8px; display: inline-block; border-radius: 50%; }
+.chips-compact { max-height: 7.25rem; overflow: auto; min-width: 0; width: 100%; -webkit-overflow-scrolling: touch; }
+.chips-compact button, .chips-compact span { padding: 3px 7px; font-size: 10px; flex: 0 0 auto; }
+.toolbar .chips-compact { flex: 1 1 100%; }
 .vol-picks { border-top: 0; max-height: 8.5rem; overflow-y: auto; }
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); }
 .toolbar .sp { flex: 1; }

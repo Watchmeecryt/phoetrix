@@ -99,7 +99,7 @@ Every market where Phoenix is first, or second or third, against the other venue
 
 ### 📉 Phoenix market share (`/share`)
 
-Phoenix's share of open interest and volume across the 13 compare venues, with a point recorded about every hour, for all markets together and for the five busiest shared markets. The chart starts the moment recording starts and says **"collecting since …"**; nothing earlier is made up. Below it, a clearly labelled **Phoenix-only** chart shows Phoenix's own real daily volume and open interest from its public exchange stats (not a share). History is stored in `CACHE_DIR`, so it survives redeploys. Times are shown in your timezone.
+Phoenix's share of open interest and volume across the 13 compare venues, with a point recorded about every hour, for all markets together and for every market Phoenix lists that has a recorded share. The chart starts the moment recording starts and says **"collecting since …"**; nothing earlier is made up. Below it, a clearly labelled **Phoenix-only** chart shows Phoenix's own real daily volume and open interest from its public exchange stats (not a share). History is stored in `CACHE_DIR`, so it survives redeploys. Times are shown in your timezone.
 
 ### 🖼️ Share cards
 
