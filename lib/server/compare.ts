@@ -462,33 +462,55 @@ function perInterval(rateFrac: number, intervalHours: number) {
   return { fundingHourly: hourly, fundingYearly: hourly * YEAR_H };
 }
 
+type VarRate = { annualized_rate?: string; annualized_long_rate?: string; annualized_short_rate?: string };
 type VarListing = {
   ticker?: string; contract_type?: string; name?: string; mark_price?: string;
   volume_24h?: string; open_interest?: { long_open_interest?: string; short_open_interest?: string };
-  funding?: { last?: { annualized_rate?: string } | null; interval_seconds?: number } | null;
+  funding?: { last?: VarRate | null; next?: VarRate | null; interval_seconds?: number } | null;
   quotes?: { base?: { bid?: string; ask?: string }; size_1k?: { bid?: string; ask?: string }; size_100k?: { bid?: string; ask?: string } };
 };
 
-/** Variational: one public call lists every market. OI is trader long + short, which counts each position once. */
+/** Perp funding is a single annualised rate. Swaps publish separate long and short rates, so they are left blank here rather than forced into one number. */
+function variationalFunding(m: VarListing): { fundingHourly: number | null; fundingYearly: number | null } {
+  if (m.contract_type === 'swap') return { fundingHourly: null, fundingYearly: null };
+  const ann = m.funding?.last?.annualized_rate;
+  if (ann == null) return { fundingHourly: null, fundingYearly: null };
+  const yearly = num(ann) * 100;
+  return { fundingHourly: yearly / YEAR_H, fundingYearly: yearly };
+}
+
+/**
+ * Variational Omni: one public call lists every perpetual and swap.
+ * Per-market OI is trader long + short (each position once). The platform
+ * `open_interest` field is double-sided (trader + OLP) and is halved if we
+ * fall back to it. Totals prefer the official `total_volume_24h` and halved
+ * headline OI when those exceed the sum of listings (the API can omit some
+ * listings even though `num_markets` counts them).
+ */
 async function loadVariational(): Promise<Listed[]> {
   return cached('compare:var-board', 60_000, async () => {
-    const r = await extGet<{ listings?: VarListing[] }>(VAR);
+    const r = await extGet<{ listings?: VarListing[]; total_volume_24h?: string; open_interest?: string; num_markets?: number }>(VAR);
     const out: Listed[] = [];
+    const platformVolume24h = num(r.total_volume_24h);
+    const platformOiUsd = num(r.open_interest) > 0 ? num(r.open_interest) / 2 : 0;
+    const numMarkets = r.num_markets ?? 0;
+    const platform = { platformVolume24h, platformOiUsd, numMarkets };
     for (const m of r.listings ?? []) {
-      if (m.contract_type !== 'perpetual' || !m.ticker) continue;
+      if (!m.ticker) continue;
       const mark = num(m.mark_price);
       if (!(mark > 0)) continue;
       const longOi = num(m.open_interest?.long_open_interest);
       const shortOi = num(m.open_interest?.short_open_interest);
-      const ann = m.funding?.last?.annualized_rate;
-      const yearly = ann == null ? null : num(ann) * 100;
+      const isSwap = m.contract_type === 'swap';
       out.push({
         venue: 'variational', canon: canon(m.ticker), native: m.ticker, mark,
         volume24h: num(m.volume_24h), oiUsd: longOi + shortOi,
-        fundingHourly: yearly == null ? null : yearly / YEAR_H, fundingYearly: yearly,
-        fees: VAR_FEES, isRwa: false, extra: { longOi, shortOi, quotes: m.quotes },
+        ...variationalFunding(m),
+        fees: VAR_FEES, isRwa: isSwap, name: m.name,
+        extra: { longOi, shortOi, quotes: m.quotes, contractType: m.contract_type },
       });
     }
+    if (out[0]) out[0] = { ...out[0], extra: { ...out[0].extra, ...platform } };
     return out;
   });
 }
@@ -759,12 +781,24 @@ function summarise(list: Listed[]): VenueSummary | null {
   if (!list.length) return null;
   const venue = list[0].venue;
   const rwaKnown = list.some((m) => m.isRwa) || venue === 'phoenix' || venue === 'hyperliquid' || venue === 'extended';
+  let volume24h = list.reduce((s, m) => s + m.volume24h, 0);
+  // Sum reported OI. If every market is still waiting on a per-symbol OI call, leave the total blank.
+  let oiUsd: number | null = list.some((m) => m.oiUsd > 0) || !list.some((m) => m.extra?.oiPending) ? list.reduce((s, m) => s + m.oiUsd, 0) : null;
+  let marketCount = list.length;
+  if (venue === 'variational') {
+    const plat = list.find((m) => m.extra?.platformVolume24h != null)?.extra;
+    const platVol = num(plat?.platformVolume24h);
+    const platOi = num(plat?.platformOiUsd);
+    const nMarkets = num(plat?.numMarkets);
+    if (platVol > volume24h) volume24h = platVol;
+    if (oiUsd != null && platOi > oiUsd) oiUsd = platOi;
+    if (nMarkets > marketCount) marketCount = nMarkets;
+  }
   return {
     venue,
-    volume24h: list.reduce((s, m) => s + m.volume24h, 0),
-    // Sum reported OI. If every market is still waiting on a per-symbol OI call, leave the total blank.
-    oiUsd: list.some((m) => m.oiUsd > 0) || !list.some((m) => m.extra?.oiPending) ? list.reduce((s, m) => s + m.oiUsd, 0) : null,
-    marketCount: list.length,
+    volume24h,
+    oiUsd,
+    marketCount,
     rwaCount: rwaKnown ? list.filter((m) => m.isRwa).length : null,
     fees: list[0].fees,
   };
