@@ -9,9 +9,9 @@
 - /rwa: Stocks, ETFs, commodities and FX markets.
 - /funding: Funding history across markets, yearly funding by market, pressure map, carry ladder, funding board.
 - /open-interest: Open interest history, share, by market, cap usage.
-- /compare: Phoenix against other on-chain perp venues and centralized exchanges on a shared market: Phoenix rank for open interest, volume and funding, share bars, funding leaderboard and spread, assets where Phoenix funding differs most, venue cards, order-book depth, fees and every figure, plus a share-card button and an alert shortcut.
+- /compare: Phoenix against 24 other venues (25 in all). On-chain: Phoenix, Hyperliquid, Lighter, Extended, Variational, RISEx, Pacifica, Backpack, Aster, Paradex, PopDEX, Jupiter Perps, Derive, QFEX, edgeX, Vest, Ondo Perps, ApeX, GMX, Grvt, Arcus, SoDEX. Centralized: Binance, Bybit, OKX. All markets / Per token toggle. All markets: totals and ranks across every market each venue lists. Per token: Phoenix rank for open interest, volume and funding on a shared market, share bars, funding leaderboard and spread, assets where Phoenix funding differs most, venue cards, order-book depth, fees and every figure, plus a market share-card button, a per-venue share card, and an alert shortcut.
 - /wins: Where Phoenix wins. Markets where Phoenix is first or in the top 3 for cheapest funding (longs and shorts), tightest spread, open interest and volume, with category filters.
-- /share: Phoenix market share. Phoenix's share of open interest and volume across the venues, recorded hourly, plus Phoenix's own daily history.
+- /share: Phoenix market share. Phoenix's share of open interest and volume across the 25 compare venues, recorded hourly, plus Phoenix's own daily history.
 - /alerts: Telegram alerts. Bring your own bot; get a message with a chart and Trade button for funding gaps, lowest price, best funding, Phoenix becoming #1, big price moves, funding flips, open interest jumps, liquidation spikes, whale trades, and nearing the open-interest cap.
 - /api-docs: API documentation with examples.
 - /live: Live trade tape.

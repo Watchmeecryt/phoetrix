@@ -76,20 +76,25 @@ Two wallets head to head, each with its robot avatar. Enter-to-compare with vali
 
 ### ⚖️ Compare exchanges (`/compare`)
 
-Phoenix versus other on-chain perp venues (Hyperliquid, Lighter, Extended, Variational, RISEx, Pacifica, Backpack, Aster, Paradex) and centralized exchanges (Binance, Bybit, OKX) on shared markets, from each venue's public API (no keys). Pick a market to see:
+Phoenix versus 24 other venues — 25 in all — on shared markets, from each venue's public API (no keys).
 
-![Compare exchanges: Anthropic (ANT) across 13 venues, with Phoenix ranked on open interest, volume and funding](docs/compare-ant.png)
+- **On-chain:** Phoenix, Hyperliquid, Lighter, Extended, Variational, RISEx, Pacifica, Backpack, Aster, Paradex, PopDEX, Jupiter Perps, Derive, QFEX, edgeX, Vest, Ondo Perps, ApeX, GMX, Grvt, Arcus and SoDEX.
+- **Centralized:** Binance, Bybit and OKX.
+
+An **All markets / Per token** toggle switches the view. **All markets** shows each venue's totals and ranks across every market it lists: Phoenix's rank for open interest and 24h volume, who leads, share bars, and venue cards. **Per token** lets you pick a market to see:
+
+![Compare exchanges: Anthropic (ANT), with Phoenix ranked on open interest, volume and funding](docs/compare-ant.png)
 
 - **Phoenix rank strip** (orange): Phoenix's rank for open interest, 24h volume and funding on that market.
 - **Share bars**: each venue's share of open interest and volume with its rank, and Variational's long/short split.
 - **Funding leaderboard**: yearly funding per venue, highest first, with a longs-pay / shorts-pay tag, 8 rows per page; venues without the market show "Not listed".
 - **Funding spread**: the venue to go long on (lowest funding), the venue to go short on (highest) and the yearly gap.
 - **Where Phoenix funding differs most**: a paginated table of assets where Phoenix's yearly funding is furthest from another venue's.
-- **Venue cards** with logo, official X account, volume, open interest and market count.
+- **Venue cards** with logo, official X account, volume, open interest and market count, and a **share button** for a landscape card in that venue's own colour (24h volume, open interest, rank and share, open interest by market type, a daily volume chart when the venue publishes daily candles, and its top markets).
 - **Share card** and **Set an alert** buttons for the selected market.
 - **Order book depth, fees and all figures** (open section): order-book depth, spread, slippage, published base-tier maker/taker fees and every figure.
 
-Open interest is converted to US dollars; funding is annualised from each venue's own interval (1h or 8h). Variational's open interest is its traders' long plus short positions. Aster's open interest is fetched per market, so its venue total is left blank. Order books come from each venue's public order-book endpoint, fetched for the selected market only and cached for a few seconds. Fees are each venue's published base-tier maker/taker rates, with the source labelled (Aster's taker rate depends on the market group; Paradex shows the Retail rate). Variational is quote-based (RFQ) with no order book, so it shows its quoted spread and $100k cost and a short note in place of depth. Pacifica's public book has only the 10 best levels per side, so deep slippage can read blank. All venue calls go through the server API with a 60-second cache.
+Open interest is converted to US dollars; funding is annualised from each venue's own interval (1h or 8h). Variational's open interest is its traders' long plus short positions. Binance and Aster do not publish one open-interest total, so the server adds it up market by market (it can take a moment after a restart). Jupiter Perps has no open-interest feed, so its open interest shows a dash. Order books come from each venue's public order-book endpoint, fetched for the selected market only and cached for a few seconds. Fees are each venue's published base-tier maker/taker rates, with the source labelled (Aster's taker rate depends on the market group; Paradex shows the Retail rate). Variational is quote-based (RFQ) with no order book, so it shows its quoted spread and $100k cost and a short note in place of depth. Pacifica's public book has only the 10 best levels per side, so deep slippage can read blank. Jupiter and GMX trade against a pool rather than an order book, so they have no slippage figure; Vest's book can be too thin to size a $100k trade. All venue calls go through the server API with a 60-second cache.
 
 ### 🏆 Where Phoenix wins (`/wins`)
 
@@ -99,11 +104,13 @@ Every market where Phoenix is first, or second or third, against the other venue
 
 ### 📉 Phoenix market share (`/share`)
 
-Phoenix's share of open interest and volume across the 13 compare venues, with a point recorded about every hour, for all markets together and for every market Phoenix lists that has a recorded share. The chart starts the moment recording starts and says **"collecting since …"**; nothing earlier is made up. Below it, a clearly labelled **Phoenix-only** chart shows Phoenix's own real daily volume and open interest from its public exchange stats (not a share). History is stored in `CACHE_DIR`, so it survives redeploys. Times are shown in your timezone.
+Phoenix's share of open interest and volume across the 25 compare venues, with a point recorded about every hour, for all markets together and for every market Phoenix lists that has a recorded share. The chart starts the moment recording starts and says **"collecting since …"**; nothing earlier is made up. Below it, a clearly labelled **Phoenix-only** chart shows Phoenix's own real daily volume and open interest from its public exchange stats (not a share). History is stored in `CACHE_DIR`, so it survives redeploys. Times are shown in your timezone.
 
 ### 🖼️ Share cards
 
 A **Share card** button on the compare page and on every market page opens a branded 1200×675 PNG (Phoetrix logo, the market, Phoenix's rank for open interest, volume and funding, price, funding, spread and fee). Download it, copy it to the clipboard, or open a ready-made X post. The same image is available at `/api/card?symbol=BTC`.
+
+Each venue card on the compare page also has a share button. It makes a landscape PNG in that venue's own colour, with its 24h volume, open interest, rank and share, open interest by market type, a daily volume chart when the venue publishes daily candles, and its top markets. The same image is at `/api/share-card/{venue}`.
 
 ![A Phoetrix share card for the ANT market: Phoenix's rank for open interest, volume and funding](docs/share-card.png)
 
@@ -204,6 +211,8 @@ Everything comes from **Phoenix's public API** (`perp-api.phoenix.trade`), read 
 | Global context | CoinGecko, DefiLlama and alternative.me (not Phoenix; labelled in the app) |
 | Trader positions, margin, liquidation prices | `GET /v1/trader/state/{wallet}` |
 | Trader profit history, trades, funding, liquidations, deposits | `GET /v1/users/{wallet}/…` |
+
+**Compare venues**: volume, open interest, funding, order books and fees on `/compare` come from each venue's official public API (no keys). The 25 venues are Phoenix, Hyperliquid, Lighter, Extended, Variational, RISEx, Pacifica, Backpack, Aster, Paradex, PopDEX, Jupiter Perps, Derive, QFEX, edgeX, Vest, Ondo Perps, ApeX, GMX, Grvt, Arcus and SoDEX (on-chain), and Binance, Bybit and OKX (centralized).
 
 **Solana**: `.sol` names are resolved on the server with `@solana/web3.js` through the SNS name-service account; wallet connect uses the injected Solana wallet's public key only. Transaction links go to Solscan.
 

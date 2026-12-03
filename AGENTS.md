@@ -1,6 +1,6 @@
 # Phoetrix for agents
 
-Phoetrix is a read-only analytics dashboard for Phoenix perpetual futures on Solana. It ranks Phoenix against 12 other venues (Hyperliquid, Lighter, Extended, Variational, RISEx, Pacifica, Backpack, Aster, Paradex, Binance, Bybit, OKX) using each venue's public API. No keys are needed to call it.
+Phoetrix is a read-only analytics dashboard for Phoenix perpetual futures on Solana. It ranks Phoenix against 24 other venues using each venue's public API. The 25 venues are Phoenix, Hyperliquid, Lighter, Extended, Variational, RISEx, Pacifica, Backpack, Aster, Paradex, PopDEX, Jupiter Perps, Derive, QFEX, edgeX, Vest, Ondo Perps, ApeX, GMX, Grvt, Arcus and SoDEX (on-chain), and Binance, Bybit and OKX (centralized). No keys are needed to call it.
 
 Set the address of your Phoetrix deployment once:
 

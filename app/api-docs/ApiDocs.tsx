@@ -98,7 +98,7 @@ const EPS: Ep[] = [
     sample: `{
   "version": 1,
   "updatedAt": "2026-12-02T16:09:17.663Z",
-  "venues": 13,
+  "venues": 25,
   "filter": {
     "category": "FX",
     "metric": "fundShort",
