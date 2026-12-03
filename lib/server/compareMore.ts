@@ -18,9 +18,6 @@ const num = (v: unknown): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
-/** Halve a two-sided official OI figure so each position is counted once. */
-const oneSided = (oi: number): number => (oi > 0 ? oi / 2 : 0);
-
 function perInterval(rateFrac: number, hours: number) {
   if (!Number.isFinite(rateFrac) || !(hours > 0)) return { fundingHourly: null as number | null, fundingYearly: null as number | null };
   const hourly = (rateFrac / hours) * 100;
@@ -89,8 +86,9 @@ export async function loadPopdex(): Promise<Listed[]> {
   return cached('compare:popdex-board', 60_000, async () => {
     const B = 'https://api.popdex.xyz/api/v1';
     const [t, cfg] = await Promise.all([
-      extGet<{ data?: { symbol?: string; markPrice?: string; turnover24h?: string; openInterest?: string; fundingRate?: string; status?: string }[] }>(`${B}/public/market/tickers?category=Futures`),
-      cached('compare:popdex-cfg', 600_000, () => extGet<{ data?: { symbol?: string; fundingInterval?: string }[] }>(`${B}/config/symbols?category=Futures`)).catch(() => null),
+      // Official tickers default to 20 per page (total is currently 100); request the full list.
+      extGet<{ data?: { symbol?: string; markPrice?: string; turnover24h?: string; openInterest?: string; fundingRate?: string; status?: string }[]; total?: number; cursor?: number }>(`${B}/public/market/tickers?category=Futures&limit=100`),
+      cached('compare:popdex-cfg', 600_000, () => extGet<{ data?: { symbol?: string; fundingInterval?: string }[] }>(`${B}/config/symbols?category=Futures&limit=100`)).catch(() => null),
     ]);
     const hrs = new Map((cfg?.data ?? []).map((s) => [String(s.symbol), num(s.fundingInterval) || 1]));
     const out: Listed[] = [];
@@ -160,7 +158,7 @@ export async function loadQfex(): Promise<Listed[]> {
       const native = String(m.ticker_id ?? '');
       const mark = num(m.last_price);
       if (!native || !(mark > 0) || (m.product_type && m.product_type !== 'Perpetual')) continue;
-      out.push(row('qfex', native, mark, num(m.target_volume), m.long_open_interest_usd != null ? num(m.long_open_interest_usd) : oneSided(num(m.open_interest_usd)), QFEX_FEES[cat.get(native) ?? ''] ?? null, true,
+      out.push(row('qfex', native, mark, num(m.target_volume), num(m.open_interest_usd), QFEX_FEES[cat.get(native) ?? ''] ?? null, true,
         m.funding_rate != null ? perInterval(num(m.funding_rate), (m.funding_interval_minutes ?? 60) / 60) : NO_FUNDING));
     }
     return out;
@@ -259,7 +257,7 @@ export async function loadSodex(): Promise<Listed[]> {
       const native = String(m.symbol ?? '');
       const mark = num(m.markPrice);
       if (!native || !(mark > 0)) continue;
-      out.push(row('sodex', native, mark, num(m.quoteVolume), oneSided(num(m.openInterest) * mark), SODEX_FEES, false, m.fundingRate != null ? perInterval(num(m.fundingRate), 1) : NO_FUNDING));
+      out.push(row('sodex', native, mark, num(m.quoteVolume), num(m.openInterest) * mark, SODEX_FEES, false, m.fundingRate != null ? perInterval(num(m.fundingRate), 1) : NO_FUNDING));
     }
     return out;
   });
@@ -301,7 +299,7 @@ export function loadApex(): Listed[] {
       const t = r.data?.[0];
       const mark = num(t?.markPrice) || num(t?.lastPrice);
       if (!t || !(mark > 0)) return;
-      out.push(row('apex', sym, mark, num(t.turnover24h), oneSided(num(t.openInterest) * mark), APEX_FEES, false, t.fundingRate != null ? perInterval(num(t.fundingRate), 1) : NO_FUNDING));
+      out.push(row('apex', sym, mark, num(t.turnover24h), num(t.openInterest) * mark, APEX_FEES, false, t.fundingRate != null ? perInterval(num(t.fundingRate), 1) : NO_FUNDING));
     });
     return out;
   });

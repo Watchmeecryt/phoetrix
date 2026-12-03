@@ -59,7 +59,7 @@ function num(v: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-/** Halve a two-sided official OI figure so each position is counted once, matching Variational, CoinGecko and DefiLlama. */
+/** Bybit fallback only: official UI is single-counted since 11 June 2026; use when singleOpenInterestValue is absent. */
 function oneSided(oi: number): number {
   return oi > 0 ? oi / 2 : 0;
 }
@@ -119,8 +119,8 @@ async function loadHyperliquid(): Promise<Listed[]> {
           native,
           mark,
           volume24h: num(c.dayNtlVlm),
-          // openInterest is long+short in coin units; count each contract once.
-          oiUsd: oneSided(num(c.openInterest) * mark),
+          // Official app displays openInterest (coin units) × mark, unhalved.
+          oiUsd: num(c.openInterest) * mark,
           fundingHourly: hourly,
           fundingYearly: hourly == null ? null : hourly * 24 * 365,
           fees: HL_FEES,
@@ -215,8 +215,8 @@ async function loadExtended(): Promise<Listed[]> {
         native,
         mark,
         volume24h: num(st.dailyVolume),
-        // marketStats.openInterest is USD and two-sided.
-        oiUsd: oneSided(num(st.openInterest)),
+        // Official marketStats.openInterest is USD; the venue publishes this figure as-is.
+        oiUsd: num(st.openInterest),
         fundingHourly: hourly,
         fundingYearly: hourly == null ? null : hourly * 24 * 365,
         fees,
@@ -382,7 +382,7 @@ async function loadBybit(): Promise<Listed[]> {
         native,
         mark,
         volume24h: num(t.turnover24h),
-        // openInterestValue is long+short; singleOpenInterestValue is one side.
+        // Bybit's official Markets/Trading/OI pages display single-counted OI since 11 June 2026.
         oiUsd: t.singleOpenInterestValue != null ? num(t.singleOpenInterestValue) : oneSided(num(t.openInterestValue)),
         fundingHourly: fund.hourly,
         fundingYearly: fund.yearly,
@@ -525,7 +525,7 @@ async function loadVariational(): Promise<Listed[]> {
 
 type RiseMkt = { market_id?: string; display_name?: string; active?: boolean; last_price?: string; mark_price?: string; quote_volume_24h?: string; open_interest?: string; current_funding_rate?: string; funding_interval?: string };
 
-/** RISEx: one call. OI is in base units, funding is per its own interval (1h). */
+/** RISEx: one call. Official markets page and API display open_interest × mark, unhalved. Funding is per its own interval (1h). */
 async function loadRisex(): Promise<Listed[]> {
   return cached('compare:rise-board', 60_000, async () => {
     const r = await extGet<{ data?: { markets?: RiseMkt[] } }>(RISE);
@@ -536,7 +536,7 @@ async function loadRisex(): Promise<Listed[]> {
       if (!native || m.active === false || !(mark > 0)) continue;
       const hours = num(m.funding_interval) / 3.6e12 || 1;
       const f = m.current_funding_rate != null ? perInterval(num(m.current_funding_rate), hours) : { fundingHourly: null, fundingYearly: null };
-      out.push({ venue: 'risex', canon: canon(native), native, mark, volume24h: num(m.quote_volume_24h), oiUsd: oneSided(num(m.open_interest) * mark), ...f, fees: RISE_FEES, isRwa: false, extra: { marketId: m.market_id } });
+      out.push({ venue: 'risex', canon: canon(native), native, mark, volume24h: num(m.quote_volume_24h), oiUsd: num(m.open_interest) * mark, ...f, fees: RISE_FEES, isRwa: false, extra: { marketId: m.market_id } });
     }
     return out;
   });
@@ -555,7 +555,7 @@ async function loadPacifica(): Promise<Listed[]> {
       // Spot pairs such as SOL-USDC share this feed; keep perps only.
       if (!native || native.includes('-') || !(mark > 0)) continue;
       const f = m.funding != null ? perInterval(num(m.funding), 1) : { fundingHourly: null, fundingYearly: null };
-      out.push({ venue: 'pacifica', canon: canon(native), native, mark, volume24h: num(m.volume_24h), oiUsd: oneSided(num(m.open_interest) * mark), ...f, fees: PAC_FEES, isRwa: false });
+      out.push({ venue: 'pacifica', canon: canon(native), native, mark, volume24h: num(m.volume_24h), oiUsd: num(m.open_interest) * mark, ...f, fees: PAC_FEES, isRwa: false });
     }
     return out;
   });
@@ -577,7 +577,7 @@ async function loadBackpack(): Promise<Listed[]> {
       const mark = num(m.markPrice);
       if (!(mark > 0)) continue;
       const f = m.fundingRate != null ? perInterval(num(m.fundingRate), 1) : { fundingHourly: null, fundingYearly: null };
-      out.push({ venue: 'backpack', canon: canon(m.symbol), native: m.symbol, mark, volume24h: vol.get(m.symbol) ?? 0, oiUsd: oneSided((oiBy.get(m.symbol) ?? 0) * mark), ...f, fees: BP_FEES, isRwa: false });
+      out.push({ venue: 'backpack', canon: canon(m.symbol), native: m.symbol, mark, volume24h: vol.get(m.symbol) ?? 0, oiUsd: (oiBy.get(m.symbol) ?? 0) * mark, ...f, fees: BP_FEES, isRwa: false });
     }
     return out;
   });
@@ -630,7 +630,7 @@ async function loadParadex(): Promise<Listed[]> {
       if (!(mark > 0)) continue;
       const hours = (m.funding_interval_minutes ?? 480) / 60;
       const f = m.funding_rate != null ? perInterval(num(m.funding_rate), hours) : { fundingHourly: null, fundingYearly: null };
-      out.push({ venue: 'paradex', canon: canon(native), native, mark, volume24h: num(m.volume_24h), oiUsd: (m.open_interest_long != null ? num(m.open_interest_long) : oneSided(num(m.open_interest))) * mark, ...f, fees: PDX_FEES, isRwa: false });
+      out.push({ venue: 'paradex', canon: canon(native), native, mark, volume24h: num(m.volume_24h), oiUsd: num(m.open_interest) * mark, /* official open_interest is the displayed total (long+short); open_interest_long is half */ ...f, fees: PDX_FEES, isRwa: false });
     }
     return out;
   });
