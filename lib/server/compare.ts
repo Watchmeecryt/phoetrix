@@ -1,7 +1,8 @@
 import 'server-only';
 import { cached, dropCache, extGet, peek, phoenixGet, writeCache } from './cache';
 import { getMarkets } from './phoenix';
-import { loadApex, loadArcus, loadDerive, loadEdgex, loadGmx, loadGrvt, loadJupiter, loadOndo, loadPopdex, loadQfex, loadSodex, loadVest } from './compareMore';
+import { NEW_VENUE_BOOK_NOTE, newVenueBook, loadApex, loadArcus, loadDerive, loadEdgex, loadGmx, loadGrvt, loadJupiter, loadOndo, loadPopdex, loadQfex, loadSodex, loadVest } from './compareMore';
+import { bookMetrics, type Lvl } from './bookMetrics';
 import { VENUES, venueOrder, buildSymbolResolver, stripSymbol, type VenueId } from '@/lib/venues';
 
 import type { BookMetrics, ComparePayload, FeeInfo, FundingGap, Lead, SharedMarket, VenueMarket, VenueSummary } from '@/lib/compareTypes';
@@ -60,41 +61,6 @@ function num(v: unknown): number {
 
 async function safe<T>(p: Promise<T>): Promise<T | null> {
   try { return await p; } catch { return null; }
-}
-
-type Lvl = { px: number; qty: number };
-
-function bookMetrics(bids: Lvl[], asks: Lvl[]): BookMetrics | null {
-  if (!bids.length || !asks.length) return null;
-  bids = [...bids].sort((a, b) => b.px - a.px);
-  asks = [...asks].sort((a, b) => a.px - b.px);
-  const mid = (bids[0].px + asks[0].px) / 2;
-  if (!(mid > 0)) return null;
-  const spreadBps = ((asks[0].px - bids[0].px) / mid) * 10_000;
-  const depth = (bps: number) => {
-    const lo = mid * (1 - bps / 10_000);
-    const hi = mid * (1 + bps / 10_000);
-    let u = 0;
-    for (const l of bids) { if (l.px < lo) break; u += l.px * l.qty; }
-    for (const l of asks) { if (l.px > hi) break; u += l.px * l.qty; }
-    return u;
-  };
-  const slip = (notional: number) => {
-    let remain = notional;
-    let cost = 0;
-    let base = 0;
-    for (const l of asks) {
-      const level = l.px * l.qty;
-      const take = Math.min(remain, level);
-      cost += take;
-      base += take / l.px;
-      remain -= take;
-      if (remain <= 1e-6) break;
-    }
-    if (remain > 1e-6 || base <= 0) return null;
-    return ((cost / base - mid) / mid) * 10_000;
-  };
-  return { mid, spreadBps, depth10: depth(10), depth25: depth(25), depth50: depth(50), slip10k: slip(10_000), slip100k: slip(100_000), slip1m: slip(1_000_000) };
 }
 
 export type Listed = { venue: VenueId; canon: string; native: string; mark: number; volume24h: number; oiUsd: number; fundingHourly: number | null; fundingYearly: number | null; fees: FeeInfo | null; isRwa: boolean; name?: string; logo?: string | null; sector?: string; extra?: Record<string, unknown> };
@@ -1009,6 +975,7 @@ async function enrichRow(m: Listed, picks: Listed[], mode: 'peek' | 'fetch'): Pr
   else if (m.venue === 'backpack') book = await take(`compare-book:bp:${m.native}`, () => bookBackpack(m.native));
   else if (m.venue === 'paradex') book = await take(`compare-book:pdx:${m.native}`, () => bookParadex(m.native));
   else if (m.venue === 'bybit') book = await take(`compare-book:bb:${m.native}`, () => bookBybit(m.native));
+  else if (newVenueBook(m)) { const nb = newVenueBook(m)!; book = await take(nb.key, nb.fn); }
   else if (m.venue === 'okx') {
     const [b, f] = await Promise.all([
       take(`compare-book:ok:${m.native}`, () => bookOkx(m.native, num(m.extra?.ctVal) || 1)),
@@ -1019,7 +986,7 @@ async function enrichRow(m: Listed, picks: Listed[], mode: 'peek' | 'fetch'): Pr
   }
   const longOiUsd = m.venue === 'variational' ? num(m.extra?.longOi) : null;
   const shortOiUsd = m.venue === 'variational' ? num(m.extra?.shortOi) : null;
-  return { venue: m.venue, native: m.native, mark: m.mark, volume24h: m.volume24h, oiUsd, fundingHourly, fundingYearly, fees, longOiUsd, shortOiUsd, book, bookNote: m.venue === 'variational' ? VAR_NOTE : m.venue === 'pacifica' ? PAC_NOTE : null };
+  return { venue: m.venue, native: m.native, mark: m.mark, volume24h: m.volume24h, oiUsd, fundingHourly, fundingYearly, fees, longOiUsd, shortOiUsd, book, bookNote: m.venue === 'variational' ? VAR_NOTE : m.venue === 'pacifica' ? PAC_NOTE : NEW_VENUE_BOOK_NOTE[m.venue] ?? null };
 }
 
 async function buildCompare(symbol: string, mode: 'peek' | 'fetch'): Promise<ComparePayload> {

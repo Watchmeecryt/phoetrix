@@ -127,8 +127,8 @@ export function CompareView({ initial, symbolParam, initialScope = 'token' }: { 
   const bookRows = rows.filter((r) => r.book);
   const quoteOnly = (r: VenueMarket) => !!r.book && r.book.depth25 == null;
   const noted = rows.filter((r) => r.bookNote);
-  const dep = (r: VenueMarket, v: number | null | undefined) => (v != null ? usd(v) : quoteOnly(r) ? <span className="muted" title={r.bookNote ?? ''}>Quotes only</span> : '—');
-  const slip = (r: VenueMarket, v: number | null | undefined) => (v != null ? `${bps(v)} bps` : quoteOnly(r) ? <span className="muted" title={r.bookNote ?? ''}>Quotes only</span> : '—');
+  const dep = (r: VenueMarket, v: number | null | undefined) => (v != null ? usd(v) : quoteOnly(r) ? <span className="muted" title={r.bookNote ?? ''}>Quotes only</span> : <span title={r.bookNote ?? ''}>—</span>);
+  const slip = (r: VenueMarket, v: number | null | undefined) => (v != null ? `${bps(v)} bps` : quoteOnly(r) ? <span className="muted" title={r.bookNote ?? ''}>Quotes only</span> : <span title={r.bookNote ?? ''}>—</span>);
   const depthData = (['10', '25', '50'] as const).map((band) => {
     const row: Record<string, string | number> = { name: `±${band} bps` };
     for (const r of bookRows) { const v = r.book![`depth${band}`]; if (v != null) row[r.venue] = v; }
