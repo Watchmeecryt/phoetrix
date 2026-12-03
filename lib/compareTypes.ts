@@ -57,6 +57,8 @@ export type FundingGap = {
 };
 export type ComparePayload = {
   at: number;
+  /** all = totals across every market; token = one selected market. */
+  scope?: 'all' | 'token';
   venues: VenueSummary[];
   markets: SharedMarket[];
   selected: string;

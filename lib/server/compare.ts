@@ -764,6 +764,27 @@ function buildLeads(rows: VenueMarket[]): Lead[] {
 
 export type Grouped = { packs: (Listed[] | null)[]; phoenixRows: Listed[]; resolve: (raw: string) => string; byCanon: Map<string, Listed[]>; logos: Map<string, { name?: string; logo?: string | null; sector?: string }> };
 
+function sharedMarkets(byCanon: Map<string, Listed[]>, logos: Map<string, { name?: string; logo?: string | null; sector?: string }>): SharedMarket[] {
+  const shared: SharedMarket[] = [];
+  for (const [sym, list] of byCanon) {
+    const venues = [...new Set(list.map((x) => x.venue))];
+    if (venues.length < 2) continue;
+    shared.push({ symbol: sym, ...(logos.get(sym) ?? {}), venues });
+  }
+  shared.sort((a, b) => {
+    const ia = PRIORITY.indexOf(a.symbol), ib = PRIORITY.indexOf(b.symbol);
+    if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    const va = (byCanon.get(a.symbol) ?? []).reduce((s, m) => s + m.volume24h, 0);
+    const vb = (byCanon.get(b.symbol) ?? []).reduce((s, m) => s + m.volume24h, 0);
+    return vb - va;
+  });
+  return shared;
+}
+
+export function summariesFromPacks(packs: (Listed[] | null)[]): VenueSummary[] {
+  return packs.map((p) => (p ? summarise(p) : null)).filter((v): v is VenueSummary => !!v).sort((a, b) => venueOrder(a.venue) - venueOrder(b.venue));
+}
+
 /** Every venue's board, one market key per asset (Phoenix's own symbol wherever another venue lists the same asset). */
 export async function loadGrouped(): Promise<Grouped> {
   return cached('compare:grouped', 20_000, async () => {
@@ -818,19 +839,7 @@ export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
   return cached(`compare:${wantKey}`, 20_000, async () => {
     const { packs, resolve, byCanon, logos } = await loadGrouped();
     const want = resolve(symbol || 'BTC');
-    const shared: SharedMarket[] = [];
-    for (const [sym, list] of byCanon) {
-      const venues = [...new Set(list.map((x) => x.venue))];
-      if (venues.length < 2) continue;
-      shared.push({ symbol: sym, ...(logos.get(sym) ?? {}), venues });
-    }
-    shared.sort((a, b) => {
-      const ia = PRIORITY.indexOf(a.symbol), ib = PRIORITY.indexOf(b.symbol);
-      if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-      const va = (byCanon.get(a.symbol) ?? []).reduce((s, m) => s + m.volume24h, 0);
-      const vb = (byCanon.get(b.symbol) ?? []).reduce((s, m) => s + m.volume24h, 0);
-      return vb - va;
-    });
+    const shared = sharedMarkets(byCanon, logos);
 
     const selected = byCanon.has(want) && (byCanon.get(want)?.length ?? 0) >= 1 ? want : (shared[0]?.symbol ?? want);
     const picks = byCanon.get(selected) ?? [];
@@ -884,15 +893,66 @@ export async function getCompare(symbol = 'BTC'): Promise<ComparePayload> {
     }));
     const rows: VenueMarket[] = built.sort((a, b) => venueOrder(a.venue) - venueOrder(b.venue));
 
-    const venues = packs.map((p) => (p ? summarise(p) : null)).filter((v): v is VenueSummary => !!v).sort((a, b) => venueOrder(a.venue) - venueOrder(b.venue));
+    const venues = summariesFromPacks(packs);
     const loaded = packs.flatMap((p) => (p && p.length ? [p[0].venue] : []));
     const notListed = loaded.filter((v) => !rows.some((r) => r.venue === v)).sort((a, b) => venueOrder(a) - venueOrder(b));
-    return { at: Date.now(), venues, markets: shared, selected, rows, leads: buildLeads(rows), notListed, gaps: buildGaps(byCanon, logos) };
+    return { at: Date.now(), scope: 'token', venues, markets: shared, selected, rows, leads: buildLeads(rows), notListed, gaps: buildGaps(byCanon, logos) };
+  });
+}
+
+
+function packFor(packs: (Listed[] | null)[], venue: VenueId): Listed[] {
+  return packs.find((p) => p && p[0]?.venue === venue) ?? [];
+}
+
+function allMarketRows(venues: VenueSummary[], packs: (Listed[] | null)[]): VenueMarket[] {
+  return venues.map((v) => {
+    const list = packFor(packs, v.venue);
+    const longOiUsd = v.venue === 'variational' ? list.reduce((s, m) => s + num(m.extra?.longOi), 0) : null;
+    const shortOiUsd = v.venue === 'variational' ? list.reduce((s, m) => s + num(m.extra?.shortOi), 0) : null;
+    return {
+      venue: v.venue,
+      native: 'ALL',
+      mark: 0,
+      volume24h: v.volume24h,
+      oiUsd: v.oiUsd ?? 0,
+      fundingHourly: null,
+      fundingYearly: null,
+      fees: v.fees,
+      longOiUsd,
+      shortOiUsd,
+      book: null,
+      bookNote: null,
+    };
+  });
+}
+
+/** Totals across every market each venue lists, with ranks based on those totals. */
+export async function getCompareAll(): Promise<ComparePayload> {
+  return cached('compare:ALL', 20_000, async () => {
+    const { packs, byCanon, logos } = await loadGrouped();
+    const venues = summariesFromPacks(packs);
+    const rows = allMarketRows(venues, packs);
+    return {
+      at: Date.now(),
+      scope: 'all',
+      venues,
+      markets: sharedMarkets(byCanon, logos),
+      selected: 'ALL',
+      rows,
+      leads: buildLeads(rows),
+      notListed: [],
+      gaps: buildGaps(byCanon, logos),
+    };
   });
 }
 
 export function peekCompare(symbol = 'BTC') {
   return peek<ComparePayload>(`compare:${canon(symbol)}`)?.value ?? null;
+}
+
+export function peekCompareAll() {
+  return peek<ComparePayload>('compare:ALL')?.value ?? null;
 }
 
 export { VENUES };

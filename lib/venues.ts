@@ -23,7 +23,7 @@ export const VENUES: VenueMeta[] = [
   { id: 'lighter', name: 'Lighter', logo: '/venues/lighter.png', site: 'https://lighter.xyz', color: '#9aa3b2', group: 'onchain', x: 'Lighter_xyz' },
   { id: 'extended', name: 'Extended', logo: '/venues/extended.svg', site: 'https://extended.exchange', color: '#00BF7F', group: 'onchain', x: 'ExtendedApp' },
   { id: 'variational', name: 'Variational', logo: '/venues/variational.png', site: 'https://variational.io', color: '#8b7cf6', group: 'onchain', x: 'variational_io' },
-  { id: 'risex', name: 'RISEx', logo: '/venues/risex.png', site: 'https://rise.trade', color: '#3b82f6', group: 'onchain', x: 'risextrade' },
+  { id: 'risex', name: 'RISEx', logo: '/venues/risex.png', site: 'https://rise.trade', color: '#03DE82', group: 'onchain', x: 'risextrade' },
   { id: 'pacifica', name: 'Pacifica', logo: '/venues/pacifica.png', site: 'https://pacifica.fi', color: '#38bdf8', group: 'onchain', x: 'pacifica_fi' },
   { id: 'backpack', name: 'Backpack', logo: '/venues/backpack.png', site: 'https://backpack.exchange', color: '#e11d48', group: 'onchain', x: 'Backpack' },
   { id: 'aster', name: 'Aster', logo: '/venues/aster.png', site: 'https://www.asterdex.com', color: '#d4a017', group: 'onchain', x: 'Aster_DEX' },

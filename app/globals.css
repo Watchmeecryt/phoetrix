@@ -727,6 +727,8 @@ a.rv-row:hover { background: var(--hover); }
 .trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .vname { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
 .rank-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.rank-strip.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.venue-card .vh .x-btn { flex-shrink: 0; }
 .rk-card { background: color-mix(in srgb, var(--primary) 10%, var(--card)); border: 1px solid var(--primary); border-left-width: 4px; padding: 12px 14px; min-width: 0; }
 .rk-card.wide { grid-column: 1 / -1; }
 .rk-card .l { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
@@ -765,7 +767,7 @@ a.rv-row:hover { background: var(--hover); }
 .vx { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 400; color: var(--muted); min-width: 0; }
 .vx:hover { color: var(--primary); }
 @media (max-width: 760px) {
-  .rank-strip, .spread { grid-template-columns: 1fr; }
+  .rank-strip, .rank-strip.cols-2, .spread { grid-template-columns: 1fr; }
   .sh-row { grid-template-columns: 26px minmax(0, 1fr) 46px 66px; }
   .sh-row .bar { grid-column: 1 / -1; grid-row: 2; }
   .sh-split { grid-column: 1 / -1; }

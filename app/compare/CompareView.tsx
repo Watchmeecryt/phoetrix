@@ -2,16 +2,18 @@
 import { Loader } from '@/components/Brand';
 import { CatBars } from '@/components/Chart';
 import { MarketSelect } from '@/components/MarketSelect';
-import { Pager, Panel, Skeleton, Tip } from '@/components/ui';
+import { Pager, Panel, Seg, Skeleton, Tip } from '@/components/ui';
 import { useApi } from '@/components/useApi';
 import { num, pct, price, usd } from '@/lib/fmt';
 import type { ComparePayload, Lead, VenueMarket } from '@/lib/compareTypes';
 import { VENUE_BY_ID, VENUE_GROUPS, type VenueId } from '@/lib/venues';
 import { useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ShareCardButton } from '@/components/ShareCard';
 
 const PAGE = 8;
+type Scope = 'all' | 'token';
 
 function Logo({ id, size = 20 }: { id: VenueId; size?: number }) {
   const v = VENUE_BY_ID[id];
@@ -53,13 +55,13 @@ function XLink({ id }: { id: VenueId }) {
 
 const BPS = 'A basis point is 0.01%. 10 bps = 0.10%.';
 
-function ShareRows({ title, rows, pick, tip }: { title: string; rows: VenueMarket[]; pick: (r: VenueMarket) => number; tip: string }) {
+function ShareRows({ title, rows, pick, tip, empty = 'No figures for this market.' }: { title: string; rows: VenueMarket[]; pick: (r: VenueMarket) => number; tip: string; empty?: string }) {
   const list = rows.filter((r) => pick(r) > 0).sort((a, b) => pick(b) - pick(a));
   const total = list.reduce((s, r) => s + pick(r), 0);
   return (
     <div className="sh-block">
       <div className="sh-title">{title}<Tip text={tip} /></div>
-      {!list.length ? <div className="empty">No figures for this market.</div> : list.map((r, i) => {
+      {!list.length ? <div className="empty">{empty}</div> : list.map((r, i) => {
         const share = total ? (pick(r) / total) * 100 : 0;
         const ph = r.venue === 'phoenix';
         const split = r.longOiUsd != null && r.shortOiUsd != null && title === 'Open interest' && r.longOiUsd + r.shortOiUsd > 0 ? r : null;
@@ -84,20 +86,37 @@ function ShareRows({ title, rows, pick, tip }: { title: string; rows: VenueMarke
   );
 }
 
-export function CompareView({ initial, symbolParam }: { initial: ComparePayload | null; symbolParam?: string }) {
-  const [symbol, setSymbol] = useState(symbolParam || initial?.selected || 'BTC');
+export function CompareView({ initial, symbolParam, initialScope = 'token' }: { initial: ComparePayload | null; symbolParam?: string; initialScope?: Scope }) {
+  const router = useRouter();
+  const [scope, setScope] = useState<Scope>(initialScope);
+  const [symbol, setSymbol] = useState(symbolParam || (initial?.scope === 'all' ? 'BTC' : initial?.selected) || 'BTC');
   const [fPage, setFPage] = useState(1);
   const [gPage, setGPage] = useState(1);
-  const { data, error } = useApi<ComparePayload>(`/api/compare?symbol=${encodeURIComponent(symbol)}`, {
-    initial: symbol === (initial?.selected ?? 'BTC') ? initial ?? undefined : undefined,
+  const url = scope === 'all' ? '/api/compare?scope=all' : `/api/compare?symbol=${encodeURIComponent(symbol)}`;
+  const initialOk = initial && ((initialScope === 'all' && initial.scope === 'all' && scope === 'all') || (initialScope !== 'all' && initial.scope !== 'all' && scope === 'token' && symbol === (initial.selected ?? 'BTC')));
+  const { data, error } = useApi<ComparePayload>(url, {
+    initial: initialOk ? initial ?? undefined : undefined,
     every: 30000,
   });
   const markets = useMemo(() => (data?.markets ?? initial?.markets ?? []).map((m) => ({ symbol: m.symbol, name: m.name ?? m.symbol, logo: m.logo, sector: m.sector })), [data?.markets, initial?.markets]);
+  const ready = data && ((scope === 'all' && data.scope === 'all') || (scope === 'token' && data.scope !== 'all'));
 
-  if (!data) {
+  const goScope = (next: Scope) => {
+    setScope(next);
+    setFPage(1);
+    router.replace(next === 'all' ? '/compare' : `/compare?symbol=${encodeURIComponent(symbol)}`, { scroll: false });
+  };
+  const goSymbol = (s: string) => {
+    setSymbol(s);
+    setFPage(1);
+    if (scope === 'token') router.replace(`/compare?symbol=${encodeURIComponent(s)}`, { scroll: false });
+  };
+
+  if (!ready) {
     return error ? <Panel title="Compare exchanges"><div className="empty">{error}</div></Panel> : <Panel title="Compare exchanges"><Skeleton rows={12} /></Panel>;
   }
 
+  const all = scope === 'all';
   const rows = data.rows;
   const volBest = bestOf(rows, (r) => r.volume24h, 'max');
   const oiBest = bestOf(rows, (r) => r.oiUsd, 'max');
@@ -141,28 +160,43 @@ export function CompareView({ initial, symbolParam }: { initial: ComparePayload 
   const gPages = Math.max(1, Math.ceil(gaps.length / PAGE));
   const gp = Math.min(gPage, gPages);
 
+  const rankMetrics = all
+    ? [
+        { l: 'Open interest', r: rkOi, v: ph ? usd(ph.oiUsd) : '—' },
+        { l: '24h volume', r: rkVol, v: ph ? usd(ph.volume24h) : '—' },
+      ]
+    : [
+        { l: 'Open interest', r: rkOi, v: ph ? usd(ph.oiUsd) : '—' },
+        { l: '24h volume', r: rkVol, v: ph ? usd(ph.volume24h) : '—' },
+        { l: 'Funding (highest first)', r: rkFund, v: yr(ph?.fundingYearly) + ' / yr' },
+      ];
+
   return (
     <>
       <div className="hero">
         <div>
           <h2>Compare exchanges</h2>
-          <p>Phoenix against other on-chain perp venues and the big centralized exchanges, on the markets they share. Volume, open interest and funding first, then order books, fees and every figure.</p>
+          <p>{all
+            ? 'Phoenix against other on-chain perp venues and the big centralized exchanges, across every market they list. Volume and open interest totals, then each venue’s share and rank.'
+            : 'Phoenix against other on-chain perp venues and the big centralized exchanges, on the markets they share. Volume, open interest and funding first, then order books, fees and every figure.'}</p>
         </div>
         <div className="hero-actions">
-          <MarketSelect markets={markets} value={symbol} onChange={(s) => { setSymbol(s); setFPage(1); }} label="Compare market" />
-          <ShareCardButton symbol={data.selected} kind="compare" />
-          <Link className="btn" href={`/alerts?symbol=${encodeURIComponent(data.selected)}`}>Set an alert</Link>
+          <Seg
+            label="Compare by"
+            value={scope}
+            options={[{ v: 'all' as const, l: 'All markets' }, { v: 'token' as const, l: 'Per token' }]}
+            onChange={goScope}
+          />
+          {all ? null : <MarketSelect markets={markets} value={symbol} onChange={goSymbol} label="Compare market" />}
+          {all ? null : <ShareCardButton symbol={data.selected} kind="compare" />}
+          {all ? null : <Link className="btn" href={`/alerts?symbol=${encodeURIComponent(data.selected)}`}>Set an alert</Link>}
         </div>
       </div>
 
-      <section className="rank-strip" aria-label="Phoenix rank">
+      <section className={`rank-strip${all ? ' cols-2' : ''}`} aria-label="Phoenix rank">
         {ph ? (
           <>
-            {[
-              { l: 'Open interest', r: rkOi, v: usd(ph.oiUsd) },
-              { l: '24h volume', r: rkVol, v: usd(ph.volume24h) },
-              { l: 'Funding (highest first)', r: rkFund, v: yr(ph.fundingYearly) + ' / yr' },
-            ].map((m) => (
+            {rankMetrics.map((m) => (
               <div key={m.l} className="rk-card">
                 <div className="l">{m.l}</div>
                 <div className="rkv">{m.r ? <><b>#{m.r.rank}</b><span> of {m.r.of}</span></> : <span className="muted">Not reported</span>}</div>
@@ -170,7 +204,7 @@ export function CompareView({ initial, symbolParam }: { initial: ComparePayload 
               </div>
             ))}
           </>
-        ) : <div className="rk-card wide"><div className="l">Phoenix</div><div className="s">Phoenix does not list {data.selected}.</div></div>}
+        ) : <div className="rk-card wide"><div className="l">Phoenix</div><div className="s">{all ? 'Phoenix figures are not available right now.' : `Phoenix does not list ${data.selected}.`}</div></div>}
       </section>
 
       <div className="who-leads">
@@ -183,13 +217,20 @@ export function CompareView({ initial, symbolParam }: { initial: ComparePayload 
         ))}
       </div>
 
-      <Panel title={`Share of open interest and volume · ${data.selected}`} tip="Each venue’s share of the total across the venues that list this market. Phoenix is in orange. Variational’s open interest is its traders’ long plus short positions, with the split underneath." pad expandable>
+      <Panel
+        title={all ? 'Share of open interest and volume · All markets' : `Share of open interest and volume · ${data.selected}`}
+        tip={all
+          ? 'Each venue’s share of the total across every market it lists. Phoenix is in orange. Variational’s open interest is its traders’ long plus short positions, with the split underneath. Venues that do not publish a full open-interest snapshot are left out of that ranking.'
+          : 'Each venue’s share of the total across the venues that list this market. Phoenix is in orange. Variational’s open interest is its traders’ long plus short positions, with the split underneath.'}
+        pad expandable
+      >
         <div className="grid g-2">
-          <ShareRows title="Open interest" rows={rows} pick={(r) => r.oiUsd} tip="Open interest in US dollars. Variational shows the long and short split of its traders’ positions." />
-          <ShareRows title="24h volume" rows={rows} pick={(r) => r.volume24h} tip="Traded value over the last 24 hours, in US dollars." />
+          <ShareRows title="Open interest" rows={rows} pick={(r) => r.oiUsd} tip="Open interest in US dollars. Variational shows the long and short split of its traders’ positions." empty={all ? 'No figures to show.' : 'No figures for this market.'} />
+          <ShareRows title="24h volume" rows={rows} pick={(r) => r.volume24h} tip="Traded value over the last 24 hours, in US dollars." empty={all ? 'No figures to show.' : 'No figures for this market.'} />
         </div>
       </Panel>
 
+      {all ? null : (
       <div className="grid g-2">
         <Panel title={`Funding leaderboard · ${data.selected}`} tip="Yearly funding on this market, highest first. Positive: longs pay shorts. Negative: shorts pay longs. Each rate is converted from the venue’s own interval (1h or 8h) to a year." expandable>
           <div className="tbl-wrap">
@@ -228,6 +269,7 @@ export function CompareView({ initial, symbolParam }: { initial: ComparePayload 
           ) : <div className="empty">Not enough venues report funding for this market.</div>}
         </Panel>
       </div>
+      )}
 
       <Panel title="Where Phoenix funding differs most" tip="For each asset Phoenix lists, the other venue whose yearly funding is furthest from Phoenix’s. Venues that don’t report funding in bulk are left out, and so are markets with under $10k open interest." expandable>
         {!gaps.length ? <div className="empty">No funding gaps to show yet.</div> : (
@@ -266,10 +308,15 @@ export function CompareView({ initial, symbolParam }: { initial: ComparePayload 
             <div className="venue-cards">
               {list.map((v) => {
                 const meta = VENUE_BY_ID[v.venue];
-                const absent = data.notListed.includes(v.venue);
+                const absent = !all && data.notListed.includes(v.venue);
                 return (
                   <div key={v.venue} className={`venue-card${v.venue === 'phoenix' ? ' ph' : ''}`}>
-                    <div className="vh"><Logo id={v.venue} size={36} /><div className="vt"><a className="trunc" href={meta.site} target="_blank" rel="noopener noreferrer">{meta.name}</a><XLink id={v.venue} /></div>{absent ? <span className="badge">Not listed</span> : null}</div>
+                    <div className="vh">
+                      <Logo id={v.venue} size={36} />
+                      <div className="vt"><a className="trunc" href={meta.site} target="_blank" rel="noopener noreferrer">{meta.name}</a><XLink id={v.venue} /></div>
+                      {absent ? <span className="badge">Not listed</span> : null}
+                      <ShareCardButton kind="venue" venue={v.venue} className="x-btn" label="" />
+                    </div>
                     <div className="meta">
                       <div><div className="l">24h volume</div><div className="v">{usd(v.volume24h)}</div></div>
                       <div><div className="l">Open interest</div><div className="v">{v.oiUsd == null ? '—' : usd(v.oiUsd)}</div></div>
@@ -284,6 +331,7 @@ export function CompareView({ initial, symbolParam }: { initial: ComparePayload 
         );
       })}
 
+      {all ? null : (
       <section>
         <h3 className="venue-group">Order book depth, fees and all figures</h3>
       <div className="grid g-2">
@@ -397,6 +445,7 @@ export function CompareView({ initial, symbolParam }: { initial: ComparePayload 
         <p className="src-note">Public venue APIs only. Fees and books are shown only where a venue provides them. Books are live snapshots; a figure is shown only when the venue returned it.</p>
       </Panel>
       </section>
+      )}
     </>
   );
 }
