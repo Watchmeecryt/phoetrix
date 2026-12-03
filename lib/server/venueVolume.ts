@@ -28,11 +28,11 @@ export function utcDay(t: number): number {
 }
 
 export function peekVenueVolume(venue: VenueId): VenueVolumeSeries | null {
-  return peek<VenueVolumeSeries>(`vvol:${venue}`)?.value ?? null;
+  return peek<VenueVolumeSeries>(`vvol:v2:${venue}`)?.value ?? null;
 }
 
 export async function getVenueVolume(venue: VenueId): Promise<VenueVolumeSeries | null> {
-  return cached(`vvol:${venue}`, TTL, () => buildVenueVolume(venue));
+  return cached(`vvol:v2:${venue}`, TTL, () => buildVenueVolume(venue));
 }
 
 const VENUE_ORDER: VenueId[] = [
