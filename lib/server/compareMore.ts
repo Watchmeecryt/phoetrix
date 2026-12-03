@@ -308,7 +308,7 @@ export function loadApex(): Listed[] {
 export function loadEdgex(): Listed[] {
   return background('compare:edgex-board', 90_000, async () => {
     const B = 'https://edgex-prod-v2.edgex.exchange/api/v2/public';
-    const contracts = await cached('compare:edgex-meta', 1_800_000, async () => {
+    const contracts = await cached('compare:edgex-meta2', 1_800_000, async () => {
       const r = await extGet<{ data?: { contractList?: { contractId?: string; contractName?: string; enableTrade?: boolean; enableDisplay?: boolean; fundingRateIntervalMin?: string; defaultMakerFeeRate?: string; defaultTakerFeeRate?: string }[] } }>(`${B}/meta/getMetaData`, undefined, 30000);
       return (r.data?.contractList ?? []).filter((c) => c.enableTrade && c.enableDisplay && c.contractId && c.contractName)
         .map((c) => ({ id: String(c.contractId), name: String(c.contractName), hours: (num(c.fundingRateIntervalMin) || 240) / 60, fees: c.defaultMakerFeeRate != null && c.defaultTakerFeeRate != null ? fee(num(c.defaultMakerFeeRate) * 1e4, num(c.defaultTakerFeeRate) * 1e4, 'edgeX API (contract default rates), Regular User tier') : null }));
