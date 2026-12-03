@@ -1,7 +1,7 @@
 import 'server-only';
 import { cached } from './cache';
 import { loadGrouped, summariesFromPacks, type Listed } from './compare';
-import { categoryOf } from './board';
+import { getVenueVolume, peekVenueVolume, type DayBar } from './venueVolume';
 import { rankIn } from '@/lib/rank';
 import { VENUE_BY_ID, type VenueGroup, type VenueId } from '@/lib/venues';
 
@@ -24,6 +24,10 @@ export type VenueCardData = {
   /** Top markets by open interest, or by 24h volume when the venue has no all-market OI. */
   top: { by: 'oi' | 'volume'; markets: VenueCardMarket[] };
   categories: VenueCardCategory[];
+  /** Change in the rolling 24h volume vs the prior 24h window, when we have it. */
+  volumeChangePct: number | null;
+  /** Last 15 UTC days of official venue volume; empty when history is not available. */
+  daily: DayBar[];
 };
 
 function packFor(packs: (Listed[] | null)[], venue: VenueId): Listed[] {
@@ -31,7 +35,7 @@ function packFor(packs: (Listed[] | null)[], venue: VenueId): Listed[] {
 }
 
 export async function getVenueCards(): Promise<VenueCardData[]> {
-  return cached('compare:venue-cards', 20_000, async () => {
+  return cached('compare:venue-cards-v2', 20_000, async () => {
     const { packs, logos, byCanon } = await loadGrouped();
     const venues = summariesFromPacks(packs);
     const at = Date.now();
@@ -62,18 +66,19 @@ export async function getVenueCards(): Promise<VenueCardData[]> {
       const top = topOi.length ? { by: 'oi' as const, markets: topOi } : { by: 'volume' as const, markets: topVol };
 
       const cats = new Map<string, number>();
-      let classified = 0;
       for (const m of list) {
         if (!(m.oiUsd > 0) || m.extra?.oiPending) continue;
         const sector = m.sector ?? logos.get(m.canon)?.sector;
-        const label = sector ? categoryOf(sector) : (m.isRwa ? 'RWAs' : null);
-        if (!label) continue;
+        let label = 'Crypto';
+        if (sector === 'ETF') label = 'Index ETFs';
+        else if (sector === 'Stocks') label = 'Stocks';
+        else if (sector === 'Commodities') label = 'Commodities';
+        else if (sector === 'FX') label = 'FX';
+        else if (m.isRwa && !sector) label = 'RWAs';
+        else if (!sector && !m.isRwa) label = 'Crypto';
         cats.set(label, (cats.get(label) ?? 0) + m.oiUsd);
-        classified += m.oiUsd;
       }
-      const categories = v.oiUsd && v.oiUsd > 0 && classified / v.oiUsd >= 0.5
-        ? [...cats.entries()].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([label, oiUsd]) => ({ label, oiUsd }))
-        : [];
+      const categories = [...cats.entries()].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([label, oiUsd]) => ({ label, oiUsd }));
 
       const meta = VENUE_BY_ID[v.venue];
       return {
@@ -92,12 +97,31 @@ export async function getVenueCards(): Promise<VenueCardData[]> {
         oiSharePct,
         top,
         categories,
+        volumeChangePct: null,
+        daily: [],
       };
     });
   });
 }
 
+async function volumeFor(venue: VenueId) {
+  const hit = peekVenueVolume(venue);
+  if (hit) return hit;
+  const pending = getVenueVolume(venue).catch((e) => {
+    console.error('[vvol]', venue, e instanceof Error ? e.message : e);
+    return null;
+  });
+  const raced = await Promise.race([
+    pending,
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 4000)),
+  ]);
+  return raced ?? peekVenueVolume(venue);
+}
+
 export async function getVenueCard(venue: VenueId): Promise<VenueCardData | null> {
   const all = await getVenueCards();
-  return all.find((c) => c.venue === venue) ?? null;
+  const card = all.find((c) => c.venue === venue) ?? null;
+  if (!card) return null;
+  const vol = await volumeFor(venue);
+  return { ...card, volumeChangePct: vol?.volumeChangePct ?? null, daily: vol?.days ?? [] };
 }

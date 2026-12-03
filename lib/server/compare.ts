@@ -775,7 +775,7 @@ async function fillOpenInterest(kind: 'bn' | 'as', symbols: string[]): Promise<R
     const map = await fetchOiMap(kind, symbols);
     dropCache('compare:grouped');
     dropCache('compare:ALL');
-    dropCache('compare:venue-cards');
+    dropCache('compare:venue-cards-v2');
     return map;
   });
 }

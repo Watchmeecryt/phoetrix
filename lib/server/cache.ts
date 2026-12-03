@@ -204,7 +204,7 @@ type Persister = { get: () => unknown; set: (v: unknown) => void };
 const persisters = ((globalThis as unknown as { __ptPersist?: Map<string, Persister> }).__ptPersist ??= new Map());
 export function registerPersist(name: string, p: Persister) { persisters.set(name, p); }
 
-const PERSIST_KEYS = /^(markets|catalog|stats|candles:|funding:|xstats|llama-|analytics|mvol|tstats|cg-|fng|llama-chains|llama-sol|leaders|lb:|trader-core:|trader-pnl:|trader-act:|book:|compare:(?!grouped$))/;
+const PERSIST_KEYS = /^(markets|catalog|stats|candles:|funding:|xstats|llama-|analytics|mvol|tstats|cg-|fng|llama-chains|llama-sol|leaders|lb:|trader-core:|trader-pnl:|trader-act:|book:|vvol:|compare:(?!grouped$))/;
 function cacheDir() { return process.env.CACHE_DIR || `${process.cwd()}/data-cache`; }
 
 export async function saveSnapshot() {

@@ -3,6 +3,7 @@
 import { runBg, type BgPrio } from './cache';
 import { backfillFunding, getCandles, getCatalog, getFundingBoard, getFundingHistory, getMarkets, getPulse, getTrader, loadLeadersPublic, getLeaderboard } from './phoenix';
 import { getCompare, getCompareAll, refreshOpenInterest } from './compare';
+import { refreshVenueVolumes } from './venueVolume';
 import { getSpreadRanks } from './board';
 import { snapshotShare } from './shareHistory';
 import { checkAlerts } from './alerts';
@@ -58,6 +59,7 @@ export function startWarm() {
   });
   // Binance and Aster only publish OI per market; fill those totals in the background.
   every(60_000, 2_000, () => refreshOpenInterest());
+  every(30 * 60_000, 20_000, () => refreshVenueVolumes(), 3);
   every(60_000, 8_000, () => getCompareAll());
   every(60_000, 12_000, () => getCompare('BTC'));
   // Phoenix's share of the compare venues, one point about every hour (kept on the volume).
