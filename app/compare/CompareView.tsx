@@ -431,7 +431,7 @@ export function CompareView({ initial, symbolParam, initialScope = 'token' }: { 
                   <td><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><Name id={r.venue} /></span></td>
                   <td className="r">{price(r.mark)}</td>
                   <Cell win={r.venue === volBest}>{usd(r.volume24h)}</Cell>
-                  <Cell win={r.venue === oiBest}>{usd(r.oiUsd)}</Cell>
+                  <Cell win={r.venue === oiBest}>{r.oiUsd > 0 ? usd(r.oiUsd) : '—'}</Cell>
                   <Cell win={r.venue === sprBest}>{r.book ? `${bps(r.book.spreadBps)} bps` : '—'}</Cell>
                   <Cell win={r.venue === d25Best}>{r.book ? dep(r, r.book.depth25) : '—'}</Cell>
                   <td className="r" title={r.fees?.source}>{r.fees ? <>{bps(r.fees.takerBps)} bps <Tip text={r.fees.source} /></> : '—'}</td>

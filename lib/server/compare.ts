@@ -1,6 +1,7 @@
 import 'server-only';
 import { cached, dropCache, extGet, peek, phoenixGet, writeCache } from './cache';
 import { getMarkets } from './phoenix';
+import { loadApex, loadArcus, loadDerive, loadEdgex, loadGmx, loadGrvt, loadJupiter, loadOndo, loadPopdex, loadQfex, loadSodex, loadVest } from './compareMore';
 import { VENUES, venueOrder, buildSymbolResolver, stripSymbol, type VenueId } from '@/lib/venues';
 
 import type { BookMetrics, ComparePayload, FeeInfo, FundingGap, Lead, SharedMarket, VenueMarket, VenueSummary } from '@/lib/compareTypes';
@@ -885,6 +886,18 @@ export async function loadGrouped(): Promise<Grouped> {
       safe(loadBackpack()),
       safe(loadAster()),
       safe(loadParadex()),
+      safe(loadPopdex()),
+      safe(loadJupiter()),
+      safe(loadDerive()),
+      safe(loadQfex()),
+      safe(loadVest()),
+      safe(loadOndo()),
+      safe(loadGmx()),
+      safe(loadArcus()),
+      safe(loadSodex()),
+      loadGrvt(),
+      loadApex(),
+      loadEdgex(),
     ]);
     const phoenixRows = packs[0] ?? [];
     const resolve = buildSymbolResolver(phoenixRows.map((m) => m.native));

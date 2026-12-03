@@ -1,4 +1,4 @@
-export type VenueId = 'phoenix' | 'hyperliquid' | 'lighter' | 'extended' | 'variational' | 'risex' | 'pacifica' | 'backpack' | 'aster' | 'paradex' | 'binance' | 'bybit' | 'okx';
+export type VenueId = 'phoenix' | 'hyperliquid' | 'lighter' | 'extended' | 'variational' | 'risex' | 'pacifica' | 'backpack' | 'aster' | 'paradex' | 'popdex' | 'jupiter' | 'derive' | 'qfex' | 'edgex' | 'vest' | 'ondo' | 'apex' | 'gmx' | 'grvt' | 'arcus' | 'sodex' | 'binance' | 'bybit' | 'okx';
 export type VenueGroup = 'onchain' | 'centralized';
 
 export type VenueMeta = {
@@ -28,6 +28,18 @@ export const VENUES: VenueMeta[] = [
   { id: 'backpack', name: 'Backpack', logo: '/venues/backpack.png', site: 'https://backpack.exchange', color: '#e11d48', group: 'onchain', x: 'Backpack' },
   { id: 'aster', name: 'Aster', logo: '/venues/aster.png', site: 'https://www.asterdex.com', color: '#d4a017', group: 'onchain', x: 'Aster_DEX' },
   { id: 'paradex', name: 'Paradex', logo: '/venues/paradex.png', site: 'https://www.paradex.trade', color: '#a3e635', group: 'onchain', x: 'paradex' },
+  { id: 'popdex', name: 'PopDEX', logo: '/venues/popdex.png', site: 'https://popdex.xyz', color: '#6a5cff', group: 'onchain', x: 'popdex_' },
+  { id: 'jupiter', name: 'Jupiter Perps', logo: '/venues/jupiter.png', site: 'https://jup.ag/perps', color: '#c7f284', group: 'onchain', x: 'JupiterExchange' },
+  { id: 'derive', name: 'Derive', logo: '/venues/derive.png', site: 'https://www.derive.xyz', color: '#fa6e44', group: 'onchain', x: 'DeriveXYZ' },
+  { id: 'qfex', name: 'QFEX', logo: '/venues/qfex.png', site: 'https://www.qfex.com', color: '#38a8a4', group: 'onchain', x: 'qfex' },
+  { id: 'edgex', name: 'edgeX', logo: '/venues/edgex.png', site: 'https://pro.edgex.exchange', color: '#22fd73', group: 'onchain', x: 'edgeX_exchange' },
+  { id: 'vest', name: 'Vest', logo: '/venues/vest.png', site: 'https://www.vest.exchange', color: '#ff5a47', group: 'onchain', x: 'vestexchange' },
+  { id: 'ondo', name: 'Ondo Perps', logo: '/venues/ondo.png', site: 'https://ondoperps.xyz', color: '#d9d9d9', group: 'onchain', x: 'OndoPerps' },
+  { id: 'apex', name: 'ApeX', logo: '/venues/apex.png', site: 'https://www.apex.exchange', color: '#ffdc2e', group: 'onchain', x: 'OfficialApeXdex' },
+  { id: 'gmx', name: 'GMX', logo: '/venues/gmx.png', site: 'https://gmx.io', color: '#1a9bf0', group: 'onchain', x: 'GMX_IO' },
+  { id: 'grvt', name: 'Grvt', logo: '/venues/grvt.png', site: 'https://grvt.io', color: '#b2e873', group: 'onchain', x: 'grvt_io' },
+  { id: 'arcus', name: 'Arcus', logo: '/venues/arcus.png', site: 'https://arcus.xyz', color: '#e9dfc3', group: 'onchain', x: 'arcus_xyz' },
+  { id: 'sodex', name: 'SoDEX', logo: '/venues/sodex.png', site: 'https://sodex.com', color: '#ff4d26', group: 'onchain', x: 'sodex_official' },
   { id: 'binance', name: 'Binance', logo: '/venues/binance.png', site: 'https://www.binance.com/en/futures', color: '#F3BA2F', group: 'centralized', x: 'binance' },
   { id: 'bybit', name: 'Bybit', logo: '/venues/bybit.png', site: 'https://www.bybit.com', color: '#F7A600', group: 'centralized', x: 'Bybit_Official' },
   { id: 'okx', name: 'OKX', logo: '/venues/okx.png', site: 'https://www.okx.com', color: '#888888', group: 'centralized', x: 'okx' },
