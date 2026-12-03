@@ -89,6 +89,12 @@ export async function snapshotShare(force = false): Promise<SharePoint | null> {
   }
 }
 
+function omittedNames(s: Saved): string[] {
+  // Older snapshots predate this field; fall back to venues that have no open-interest feed.
+  if (s.oiOmitted && s.oiOmitted.length) return s.oiOmitted;
+  return VENUES.filter((v) => !venueHasOpenInterest(v.id)).map((v) => v.name);
+}
+
 export async function getShareHistory(): Promise<ShareHistory> {
   const s = state();
   // If the live list is larger than the last point, try to record a new one now.
@@ -102,7 +108,7 @@ export async function getShareHistory(): Promise<ShareHistory> {
     venues: VENUE_COUNT,
     oiVenues: latest.oiVenues,
     volumeVenues: latest.volumeVenues,
-    oiOmitted: latest.oiOmitted ?? [],
+    oiOmitted: omittedNames(latest),
     symbols,
     points: latest.points,
     phoenixDaily: stats.slice(-120).map((d) => ({ t: d.t, volume: d.volume, oi: d.oi })),
