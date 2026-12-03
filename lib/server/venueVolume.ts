@@ -233,7 +233,14 @@ async function buildVenueVolume(venue: VenueId): Promise<VenueVolumeSeries | nul
     return null;
   }
 
-  const minOk = Math.max(5, Math.floor(markets.length * 0.5));
-  if (ok < minOk) return null;
-  return seriesFrom(points, null, 'candles');
+  const series = seriesFrom(points, null, 'candles');
+  const minOk = Math.max(8, Math.floor(markets.length * 0.3));
+  const lastFull = series?.days.filter((d) => !d.partial && d.v > 0).at(-1);
+  const vol24 = markets.reduce((s, m) => s + (m.volume24h || 0), 0);
+  const covered = lastFull && vol24 > 0 ? lastFull.v / vol24 : 0;
+  console.log('[vvol]', venue, 'ok', ok, '/', markets.length, 'days', series?.days.filter((d) => d.v > 0).length ?? 0, 'coverage', covered.toFixed(2));
+  if (!series || ok < minOk && covered < 0.25) {
+    throw new Error(`vvol ${venue}: not enough history (ok ${ok}/${markets.length}, coverage ${covered.toFixed(2)})`);
+  }
+  return series;
 }
