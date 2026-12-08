@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import 'server-only';
 import { cached, dropCache, extGet } from './cache';
 import { getExchangeStats, getMarketVolumes } from './extra';
@@ -39,7 +40,14 @@ const gC = globalThis as unknown as { __ptCg?: Record<string, Record<string, num
  *  Kept on the volume and merged day by day, so a failed CoinGecko call never blanks a venue. */
 async function venueDaily(): Promise<Record<string, Record<string, number>>> {
   return cached('growth:cgvol', 6 * 3600_000, async () => {
-    const store = (gC.__ptCg ??= readJson<Record<string, Record<string, number>>>(CG_FILE, {}));
+    if (!gC.__ptCg) {
+      let seed: Record<string, Record<string, number>> = {};
+      try { seed = JSON.parse(readFileSync(`${process.cwd()}/data-seed/cgvol-seed.json`, 'utf8')); } catch { /* no seed */ }
+      const saved = readJson<Record<string, Record<string, number>>>(CG_FILE, {});
+      gC.__ptCg = { ...seed };
+      for (const [v, days] of Object.entries(saved)) gC.__ptCg[v] = { ...days, ...(gC.__ptCg[v] ?? {}) , ...days };
+    }
+    const store = gC.__ptCg;
     let px = new Map<number, number>();
     try {
       const btc = await cg<{ prices: [number, number][] }>('/coins/bitcoin/market_chart?vs_currency=usd&days=365&interval=daily');
