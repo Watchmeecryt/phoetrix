@@ -152,6 +152,34 @@ const EPS: Ep[] = [
 }`,
   },
   {
+    path: '/api/v1/venue-share', title: 'Weekly volume and open interest share', cache: '10 minutes',
+    what: 'Phoenix’s volume over trailing 7-day windows as a percentage of Hyperliquid, Aster, Lighter, Variational, Binance, OKX and Bybit (CoinGecko daily exchange volume), and Phoenix’s open interest as a percentage of other perp DEXs per day (DefiLlama). dexCombined and combined are Phoenix’s share of the total.',
+    params: [],
+    example: '/api/v1/venue-share',
+    sample: `{ "version": 1, "weeklyVolume": { "rows": [{ "t": 1796601600000, "hyperliquid": 0.36, "aster": 2.04, "binance": 0.059, "dexCombined": 0.23 }] }, "openInterest": { "rows": [{ "t": 1796688000000, "hyperliquid": 1.07, "combined": 0.76 }] } }`,
+  },
+  {
+    path: '/api/v1/deposits', title: 'Deposits and withdrawals', cache: '5 minutes',
+    what: 'Monthly deposits and withdrawals in US dollars across indexed leaderboard accounts, net from new vs returning accounts, accounts first funded per month, retention by first-funded month, and 60 days of daily flows. indexed and total show how many accounts are covered.',
+    params: [],
+    example: '/api/v1/deposits',
+    sample: `{ "version": 1, "complete": false, "indexed": 358, "total": 20160, "months": [{ "month": "2026-11", "deposits": 0, "withdrawals": 0, "net": 0, "netNew": 0, "netReturning": 0, "firstFunded": 0 }], "last30": { "net": 0 } }`,
+  },
+  {
+    path: '/api/v1/accounts', title: 'Account concentration and states', cache: '5 minutes',
+    what: 'Account value held by the largest 10, 100 and 1,000 leaderboard accounts (includes open profit and loss), accounts holding a balance vs emptied, 30-day volume per active account, and one point per day since recording started.',
+    params: [],
+    example: '/api/v1/accounts',
+    sample: `{ "version": 1, "now": { "top10": 10471889, "top100": 13307496, "top1000": 14255042, "total": 14351390, "holding": 5113, "emptied": 15047, "active30": 5292, "vol30": 1161338576 }, "history": [] }`,
+  },
+  {
+    path: '/api/v1/market-structure', title: 'Market structure', cache: '10 minutes',
+    what: 'Daily share of Phoenix volume in the ten busiest markets, the volume to open interest ratio (7-day averages), and markets listed and removed by month.',
+    params: [],
+    example: '/api/v1/market-structure',
+    sample: `{ "version": 1, "top10": [{ "t": 1796601600000, "share": 78.2, "markets": 104 }], "volOi": [{ "t": 1796601600000, "ratio": 0.9 }], "listing": [{ "month": "2026-12", "listed": [], "removed": [] }] }`,
+  },
+  {
     path: '/api/v1/share-history', title: 'Phoenix market share history', cache: '2 minutes',
     what: 'Phoenix’s share of open interest and volume across every venue on the compare page, one point about every hour from the day collection started, plus Phoenix’s own daily volume and open interest. venues is the live list; volumeVenues and oiVenues are the counts used on the latest point.',
     params: [

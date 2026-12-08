@@ -7,7 +7,7 @@ const sans = Space_Grotesk({ subsets: ['latin'], weight: ['400', '500', '700'], 
 const mono = IBM_Plex_Mono({ subsets: ['latin'], weight: ['400', '600'], variable: '--font-mono' });
 
 const site = process.env.SITE_URL || (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : 'http://localhost:3000');
-const description = 'Live Phoenix perps analytics on Solana: market pulse, screener, funding, live trades and order book, a PnL leaderboard, trader profiles and head-to-head Versus.';
+const description = 'Live Phoenix perps analytics on Solana: market pulse, screener, funding, live trades and order book, market share against other venues, deposits and withdrawals, a PnL leaderboard, trader profiles and head-to-head Versus.';
 
 export const metadata: Metadata = {
   metadataBase: new URL(site),

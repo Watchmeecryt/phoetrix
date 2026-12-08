@@ -28,6 +28,7 @@ const hour = (t: number) => new Date(t).toLocaleTimeString('en-GB', { hour: '2-d
 
 export function OverviewView() {
   const { data, error } = useApi<Overview>('/api/overview', { every: 30000 });
+  const { data: dep } = useApi<{ indexed: number; total: number; daily: { net: number }[]; last30: { net: number; deposits: number; withdrawals: number } }>('/api/deposits', { every: 300000 });
   const [oiRange, setOiRange] = useState<Range>('ALL');
   const [tvlRange, setTvlRange] = useState<Range>('ALL');
   const [feeCum, setFeeCum] = useState(false);
@@ -76,6 +77,7 @@ export function OverviewView() {
         <Kpi label="24h volume" tip="Value of all Phoenix trades in the last 24 hours." value={<CountUp value={k.volume24h} format={(v) => usd(v)} />} sub={`${k.activeCount} live markets`} />
         <Kpi label="Volume since launch" tip="Sum of Phoenix's daily exchange volume since 18 Nov 2025." value={<CountUp value={cumVol} format={(v) => usd(v)} />} sub={`${data.stats.length} days of trading`} />
         <Kpi label="Fees all-time" tip="Trading fees Phoenix Perps has collected, from DefiLlama's daily fee data." value={<CountUp value={data.llama.feesAll} format={(v) => usd(v)} />} sub={`${usd(data.llama.fees7d)} in the last 7 days`} />
+        {dep && dep.indexed > 0 ? <Link href="/accounts" className="kpi-link"><Kpi label="Net deposits · 30d" tip={`Deposits minus withdrawals over the last 30 days${dep.indexed < dep.total ? `, across ${dep.indexed.toLocaleString()} of ${dep.total.toLocaleString()} accounts indexed so far` : ''}. Opens the deposits page.`} value={<span className={dep.last30.net >= 0 ? 'up' : 'down'}>{usd(dep.last30.net)}</span>} sub={<Spark values={dep.daily.slice(-30).map((d) => d.net)} w={120} h={22} />} /></Link> : null}
         <Kpi label="Accounts" tip="Phoenix trader accounts on the public leaderboard; active means traded in the last 7 days." value={t ? <CountUp value={t.accounts} format={(v) => num(Math.round(v), 0)} /> : '…'} sub={t ? `${num(t.active7d, 0)} active this week` : 'loading'} />
         <Kpi className="stack-oi" label="Long / short OI" tip="Open position value held long versus short, from a scan of the largest Phoenix accounts." value={data.scan.ready ? <><span className="up">{usd(longOi)}</span><span className="down">{usd(shortOi)}</span></> : 'scanning…'} sub={data.scan.ready ? `${num(data.scan.openAccounts ?? 0, 0)} accounts with positions` : ' '} />
         <Kpi label="24h liquidations" tip="Value of positions closed by Phoenix's liquidation instruction in the last 24 hours." value={<CountUp value={data.liq.total} format={(v) => usd(v)} />} sub={`${data.liq.count} liquidation fills`} />

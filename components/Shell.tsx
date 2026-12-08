@@ -29,6 +29,7 @@ export const NAV_GROUPS = [
     label: 'Traders & risk',
     items: [
       { href: '/traders', label: 'Traders', icon: ITrophy },
+      { href: '/accounts', label: 'Accounts & deposits', icon: IUser },
       { href: '/trader', label: 'Trader lookup', icon: IUser },
       { href: '/versus', label: 'Versus', icon: IVersus },
       { href: '/risk', label: 'Risk', icon: IShield },

@@ -30,7 +30,7 @@ A full-screen welcome with live headline figures, a 24-hour volume-by-hour strip
 
 ### 📊 Overview (`/dashboard`)
 
-The main desk: TVL, open interest, 24-hour and all-time volume, all-time fees, accounts, long/short open interest, 24-hour liquidations, the top pair and the best 24-hour mover.
+The main desk: TVL, open interest, 24-hour and all-time volume, all-time fees, accounts, long/short open interest, 24-hour liquidations, the top pair and the best 24-hour mover. A **Net deposits · 30d** card (with a 30-day trend) links to the deposits page once the deposits index has data.
 
 From here you can also open:
 
@@ -45,6 +45,8 @@ From here you can also open:
 ### 🗂️ Markets (`/markets`)
 
 A screener for every Phoenix perp, with sector chips, sparklines and open-interest cap usage. Switch between a **card** layout (the default) and a **table**. Sector donut, sector comparison and top open interest sit alongside. `/rwa` is the same view limited to stocks, ETFs, commodities and FX.
+
+Below the screener: the **ten busiest markets' share of volume** each day, **volume to open interest** (7-day average volume divided by 7-day average open interest), and **markets listed and removed** by month (first and last month each market traded), 8 months per page.
 
 ### 🔎 Market detail (`/markets/[symbol]`)
 
@@ -108,6 +110,20 @@ Phoenix's share of open interest and volume across every venue on the compare pa
 
 Recording began on 2 December 2026 across the original 13 venues. From 3 December 2026, each new hourly point includes every venue on the compare page. Earlier points are left as they were, so the all-markets share can step down when the set grows; that is a change in coverage, not a sudden drop in Phoenix open interest or volume. Venues with no open-interest feed (currently Jupiter Perps) are left out of the open-interest total and still counted in volume.
 
+Three longer-history charts sit below:
+
+- **Weekly volume vs perp DEXs**: Phoenix's volume over trailing 7-day windows as a percentage of Hyperliquid, Aster, Lighter and Variational, plus Phoenix's share of all of them combined. Other venues come from CoinGecko's daily exchange volume (BTC, converted at CoinGecko's BTC price); Phoenix comes from its own exchange stats.
+- **Weekly volume vs Binance, OKX and Bybit**: the same, against the big centralized futures exchanges.
+- **Open interest vs perp DEXs**: Phoenix's open interest as a percentage of each venue's, per day, from DefiLlama's open-interest overview (Phoenix is tracked there from 28 March 2026).
+
+### 👛 Accounts & deposits (`/accounts`)
+
+- **Deposits and withdrawals by month**, with a picker for any month and a **new vs returning** split (accounts first funded that month vs earlier), plus **daily net deposits** for the last 60 days.
+- **Accounts first funded** per month and **accounts still active by month first funded** (share with any collateral movement in each later month), 8 cohorts per page.
+- Built by Phoetrix's own **deposits index**: it reads every leaderboard account's public collateral history (`/v1/trader/{wallet}/collateral-history-v2`), ignores moves between an account's own subaccounts, keeps the result on the server volume, and refreshes recently active accounts in small background batches. While the first pass runs the page says **"indexing X of Y accounts"** and totals cover indexed accounts only. Accounts that never traded are not on the leaderboard and are not counted.
+- **Account value held by the largest 10, 100 and 1,000 accounts**, as a share of all leaderboard account value (which includes open profit and loss), recorded once a day from the day recording started.
+- **Accounts by state** (holding at least $1 vs emptied) and **volume per active account** (30-day volume divided by accounts active in 30 days).
+
 ### 🖼️ Share cards
 
 A **Share card** button on the compare page and on every market page opens a branded 1200×675 PNG (Phoetrix logo, the market, Phoenix's rank for open interest, volume and funding, price, funding, spread and fee). Download it, copy it to the clipboard, or open a ready-made X post. The same image is available at `/api/card?symbol=BTC`.
@@ -144,13 +160,15 @@ Two real alerts delivered to Telegram: Phoenix had the lowest ANT price, with th
 
 ### 🔌 API (`/api-docs`)
 
-Free JSON endpoints for agents and scripts, no key needed, CORS open, cached with `Cache-Control` and `ETag` (a repeat call can be a tiny `304`): `/api/v1/compare?symbol=`, `/api/v1/wins` and `/api/v1/share-history`. The docs page has copy-ready `curl` examples; `public/llms.txt` and `AGENTS.md` describe them for AI agents.
+Free JSON endpoints for agents and scripts, no key needed, CORS open, cached with `Cache-Control` and `ETag` (a repeat call can be a tiny `304`): `/api/v1/compare?symbol=`, `/api/v1/wins`, `/api/v1/share-history`, `/api/v1/venue-share`, `/api/v1/deposits`, `/api/v1/accounts` and `/api/v1/market-structure`. The docs page has copy-ready `curl` examples; `public/llms.txt` and `AGENTS.md` describe them for AI agents.
 
 ```bash
 export PHOETRIX_URL=https://your-phoetrix-host
 curl -s "$PHOETRIX_URL/api/v1/compare?symbol=SOL"
 curl -s "$PHOETRIX_URL/api/v1/wins?category=FX&metric=fundShort&top=1&limit=10"
 curl -s "$PHOETRIX_URL/api/v1/share-history?symbol=BTC"
+curl -s "$PHOETRIX_URL/api/v1/venue-share"
+curl -s "$PHOETRIX_URL/api/v1/deposits"
 ```
 
 ![The API page: quick start, every endpoint with parameters, and copyable curl examples](docs/api-docs.png)
@@ -188,6 +206,7 @@ Most panels have a camera button that saves a snapshot of that chart, with the P
 | `/open-interest` | Open interest |
 | `/live` | Live tape |
 | `/traders` | Trader stats and leaderboard (`/leaderboard` redirects here) |
+| `/accounts` | Deposits and withdrawals, first-funded cohorts, retention, account concentration |
 | `/trader`, `/trader/[address]` | Trader search and profiles |
 | `/versus?a=&b=` | Head to head |
 | `/risk` | Liquidation clusters, leverage, near-liquidation positions, price feed health |
@@ -211,6 +230,9 @@ Everything comes from **Phoenix's public API** (`perp-api.phoenix.trade`), read 
 | Exchange daily volume and open interest | `GET /v1/exchange/stats` |
 | TVL and daily fees | DefiLlama `protocol/phoenix-perp` and `summary/fees/phoenix-perp` (not Phoenix) |
 | Global context | CoinGecko, DefiLlama and alternative.me (not Phoenix; labelled in the app) |
+| Weekly volume of other venues | CoinGecko daily exchange volume (not Phoenix) |
+| Open interest of other venues | DefiLlama open-interest overview (not Phoenix) |
+| Deposits index | `GET /v1/trader/{wallet}/collateral-history-v2` for every leaderboard account |
 | Trader positions, margin, liquidation prices | `GET /v1/trader/state/{wallet}` |
 | Trader profit history, trades, funding, liquidations, deposits | `GET /v1/users/{wallet}/…` |
 

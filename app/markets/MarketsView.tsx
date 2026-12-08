@@ -6,6 +6,7 @@ import { CatBars, Donut, PALETTE, Spark, UP, DOWN } from '@/components/Chart';
 import { CountUp } from '@/components/CountUp';
 import { Chips, Empty, Kpi, Pager, Panel, Seg, Skeleton, SortTh, Sym, paginate } from '@/components/ui';
 import { useApi } from '@/components/useApi';
+import { MarketExtras } from '@/components/GrowthPanels';
 import { pct, price, usd } from '@/lib/fmt';
 import type { MarketRow } from '@/lib/types';
 
@@ -191,6 +192,7 @@ export function MarketsView({ initial, scope = 'all' }: { initial?: MarketRow[];
         )}
         <Pager page={pg.page} pages={pg.pages} total={pg.total} onPage={setPage} unit="markets" />
       </Panel>
+      <MarketExtras />
     </>
   );
 }

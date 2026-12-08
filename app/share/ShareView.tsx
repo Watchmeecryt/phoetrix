@@ -7,6 +7,7 @@ import { useApi } from '@/components/useApi';
 import { fmtSharePct, sharePctTickDecimals, usd } from '@/lib/fmt';
 import type { ShareHistory } from '@/lib/boardTypes';
 import { VENUE_COUNT } from '@/lib/venues';
+import { VenueSharePanels } from '@/components/GrowthPanels';
 
 const fmtT = (t: number) => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 const fmtD = (t: number) => new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
@@ -82,11 +83,14 @@ export function ShareView() {
         )}
       </Panel>
 
+      <VenueSharePanels />
+
       <Panel snapshot={false} title="How this works" pad>
         <div className="how">
           <p><b>What is counted.</b> Phoenix’s open interest or volume divided by the total across every venue in the compare page. The “all markets” line adds up each venue’s whole book; each market chip is a market Phoenix lists that has a recorded share, and compares that one market only.</p>
           <p><b>Open interest total.</b> It covers the {data?.oiVenues ?? ''} venues that publish open interest.{data?.oiOmitted?.length ? <> {data.oiOmitted.join(', ')} {data.oiOmitted.length === 1 ? 'is' : 'are'} left out of the open-interest total and still counted in volume shares.</> : null}</p>
           <p><b>Honest history.</b> Recording started on the date shown above and adds a point about every hour. Earlier days are not backfilled with guesses. The Phoenix-only chart is the exception: it is Phoenix’s own published daily history, labelled as such.</p>
+          <p><b>Weekly and open interest charts.</b> Weekly volume compares Phoenix’s own daily volume with CoinGecko’s daily exchange volume for each venue, over trailing 7-day windows. Open interest shares use the figures each venue reports to DefiLlama, so they go back further than the hourly recording.</p>
           <p><b>Times</b> are shown in your own timezone. The data is also available as JSON at <code>/api/v1/share-history</code>.</p>
         </div>
       </Panel>

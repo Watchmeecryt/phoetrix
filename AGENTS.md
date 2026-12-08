@@ -15,6 +15,10 @@ export PHOETRIX_URL=https://your-phoetrix-host
 | `/api/v1/compare?symbol=BTC` | One market across every venue that lists it: price, 24h volume, open interest, funding (yearly and hourly), spread, fees, and Phoenix's rank for each. |
 | `/api/v1/wins` | Markets where Phoenix is #1 (or top 3) on cheapest funding for longs, best funding for shorts, tightest spread, open interest and volume. |
 | `/api/v1/share-history` | Phoenix's share of open interest and volume across every venue on the compare page, one point about every hour from the day collection started, plus Phoenix's own daily volume and open interest. The reply includes `venues` (the live list), `volumeVenues`, `oiVenues` and `oiOmitted`. |
+| `/api/v1/venue-share` | Phoenix's weekly volume as a % of Hyperliquid, Aster, Lighter, Variational, Binance, OKX and Bybit (trailing 7 days, daily), plus Phoenix's open interest as a % of other perp DEXs per day (DefiLlama). |
+| `/api/v1/deposits` | Monthly deposits and withdrawals (USD), net from new vs returning accounts, accounts first funded per month, retention by first-funded month, 60 days of daily flows, and `indexed` / `total` accounts covered. |
+| `/api/v1/accounts` | Account value held by the largest 10, 100 and 1,000 leaderboard accounts, accounts holding a balance vs emptied, volume per active account, and one point per day since recording started. |
+| `/api/v1/market-structure` | Daily share of volume in the ten busiest markets, volume to open interest ratio, and markets listed and removed by month. |
 
 ### Examples that work as written
 
@@ -46,6 +50,9 @@ curl -s "$PHOETRIX_URL/api/v1/share-history?symbol=BTC"
 - Ranks: 1 is best. `fundLong` ranks the lowest funding first (cheapest for longs). `fundShort` ranks the highest first (best for shorts).
 - Funding is a percent per year (`fundingYearlyPct`). Spread and fees are basis points (1 bp = 0.01%). Money is US dollars. Times are ISO 8601 UTC.
 - Spread ranks exist only for the busiest markets (listed in `spreadMarkets`). Open-interest ranks leave out venues with no bulk open-interest feed.
+- `venue-share`: values are Phoenix as a percentage of each venue. `dexCombined` / `combined` are Phoenix's share of Phoenix plus the listed venues.
+- `deposits`: totals cover indexed accounts only; check `indexed` against `total` (or `complete`). Moves between an account's own subaccounts are excluded.
+- `accounts`: concentration is a share of leaderboard account value, which includes open profit and loss.
 - `share-history` starts empty and fills in from the moment collection began (`collectingSince`). Nothing earlier is estimated. `venues` is the live compare list; `volumeVenues` and `oiVenues` are the counts used on the latest point. `phoenixDaily` is Phoenix-only real history and is not a share.
 
 ### Caching and politeness

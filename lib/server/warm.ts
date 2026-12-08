@@ -6,6 +6,8 @@ import { getCompare, getCompareAll, refreshOpenInterest } from './compare';
 import { refreshVenueVolumes } from './venueVolume';
 import { getSpreadRanks } from './board';
 import { snapshotShare } from './shareHistory';
+import { snapshotDaily, getVolumeShare, getOiShare, getMarketExtras } from './growth';
+import { updateDeposits } from './deposits';
 import { checkAlerts } from './alerts';
 import { sampleMarkets } from './alertData';
 import { getAnalytics, getExchangeStats, getGlobal, getLlama, getMarketVolumes, getTraderStats } from './extra';
@@ -65,6 +67,9 @@ export function startWarm() {
   // Phoenix's share of the compare venues, one point about every hour (kept on the volume).
   every(5 * 60_000, 25_000, () => snapshotShare());
   every(10 * 60_000, 45_000, () => getSpreadRanks(), 3);
+  // Market-share history, daily account snapshot, market extras, and the deposits index (small batches).
+  every(30 * 60_000, 50_000, () => Promise.allSettled([snapshotDaily(), getVolumeShare(), getOiShare(), getMarketExtras()]), 3);
+  every(15 * 60_000, 90_000, () => updateDeposits(120), 3);
   // Telegram alerts: evaluate every active rule.
   every(2 * 60_000, 20_000, () => sampleMarkets());
   every(2 * 60_000, 60_000, () => checkAlerts());
