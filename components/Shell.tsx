@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
-  IBell, IBuilding, ICode, ICollapse, ICompare, IDrop, IFees, IFunding, IGlobe, ILayers, ILive, IMarkets, IMenu, IOverview, ISearch, IShare, IShield, ITrophy, IWins, IUser, IVersus,
+  IBell, IBuilding, ICode, ICollapse, ICompare, IDrop, IFees, IFunding, IGlobe, ILayers, ILive, IMarkets, IMenu, IOverview, ISearch, IShare, IShield, ITrophy, IWins, IUser, IVersus, IWallet,
 } from './icons';
 import { Ticker } from './Ticker';
 import { ThemeToggle } from './ThemeToggle';
@@ -29,8 +29,8 @@ export const NAV_GROUPS = [
     label: 'Traders & risk',
     items: [
       { href: '/traders', label: 'Traders', icon: ITrophy },
-      { href: '/accounts', label: 'Accounts & deposits', icon: IUser },
-      { href: '/trader', label: 'Trader lookup', icon: IUser },
+      { href: '/accounts', label: 'Accounts & deposits', icon: IWallet },
+      { href: '/trader', label: 'Trader lookup', icon: ISearch },
       { href: '/versus', label: 'Versus', icon: IVersus },
       { href: '/risk', label: 'Risk', icon: IShield },
       { href: '/liquidations', label: 'Liquidations', icon: IDrop },
