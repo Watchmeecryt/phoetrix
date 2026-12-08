@@ -33,9 +33,10 @@ function oiPending(list: { extra?: { oiPending?: boolean } }[]) {
 export async function snapshotShare(force = false): Promise<SharePoint | null> {
   const s = state();
   const last = s.points[s.points.length - 1];
-  const grew = s.volumeVenues < VENUE_COUNT;
-  // Take a point now if we have not yet recorded every listed market, or if the venue list has grown.
-  if (!force && s.allMarkets && !grew && last && Date.now() - last.t < SNAP_EVERY_MS - 3 * 60_000) return null;
+  const since = last ? Date.now() - last.t : Infinity;
+  // One point about every hour. (Before: a point waited for the venue count to grow, so when one venue
+  // stayed offline after the list grew, no point was ever recorded again. That stalled the series on 5 Dec.)
+  if (!force && since < SNAP_EVERY_MS - 3 * 60_000) return null;
   if (g.__ptShareBusy) return null;
   g.__ptShareBusy = true;
   try {
@@ -45,14 +46,8 @@ export async function snapshotShare(force = false): Promise<SharePoint | null> {
     const loadedIds = new Set(loaded.map((p) => packVenue(p)));
     const missing = VENUES.filter((v) => !loadedIds.has(v.id));
     const oiBlockers = loaded.filter((p) => venueHasOpenInterest(packVenue(p)) && oiPending(p));
-    const incomplete = missing.length > 0 || oiBlockers.length > 0;
-    if (!force && incomplete) {
-      const grewThisLoad = loaded.length > s.volumeVenues;
-      const hourDue = !last || Date.now() - last.t >= SNAP_EVERY_MS - 3 * 60_000;
-      // Wait for the full live list (and per-market open interest) to fill in; the warmer retries every 5 minutes.
-      // After a full hour, record whatever is loaded so a missing venue cannot stall the series.
-      if (!(hourDue && (grewThisLoad || !grew))) return null;
-    }
+    // Give missing venues up to 15 minutes to load (the warmer retries every 5), then record what is loaded.
+    if (!force && (missing.length > 0 || oiBlockers.length > 0) && since < SNAP_EVERY_MS + 15 * 60_000) return null;
     const vol = (list: typeof loaded[number]) => list.reduce((x, m) => x + m.volume24h, 0);
     const oiOf = (list: typeof loaded[number]) => list.reduce((x, m) => x + m.oiUsd, 0);
     const oiPacks = loaded.filter((p) => venueHasOpenInterest(packVenue(p)) && !oiPending(p));
@@ -98,7 +93,7 @@ function omittedNames(s: Saved): string[] {
 export async function getShareHistory(): Promise<ShareHistory> {
   const s = state();
   // If the live list is larger than the last point, try to record a new one now.
-  if (s.volumeVenues < VENUE_COUNT) await snapshotShare();
+  if (s.volumeVenues < VENUE_COUNT) void snapshotShare().catch(() => {});
   const latest = state();
   const stats = await getExchangeStats().catch(() => []);
   const symbols = recordedSymbols(latest.points);
