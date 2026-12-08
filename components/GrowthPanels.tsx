@@ -64,7 +64,7 @@ export function MarketExtras() {
   const [page, setPage] = useState(1);
   if (!data) return <Panel title="Market concentration">{error ? <div className="empty">{error}</div> : <Skeleton rows={6} />}</Panel>;
   const pg = paginate(data.listing, page, 8);
-  const lim = (xs: string[]) => (xs.length ? <span className="trunc" title={xs.join(', ')}>{xs.length} · {xs.slice(0, 6).join(', ')}{xs.length > 6 ? '…' : ''}</span> : <span className="muted">—</span>);
+  const lim = (xs: string[]) => (xs.length ? <span className="trunc" title={xs.join(', ')}>{xs.length} · {xs.slice(0, 6).join(', ')}{xs.length > 6 ? '…' : ''}</span> : <span className="muted">0</span>);
   return (
     <div className="grid g-2">
       <Panel title="Ten busiest markets’ share of volume" expandable tip="Each day, the volume of that day’s ten busiest Phoenix markets as a share of all Phoenix volume." pad>

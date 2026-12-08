@@ -26,7 +26,7 @@ A page-by-page look at what Phoetrix shows. Wording stays plain; every item belo
 
 ### 🔥 Landing (`/`)
 
-A full-screen welcome with live headline figures, a 24-hour volume-by-hour strip, the top movers, and two action tiles: enter the dashboard, or trade on Phoenix.
+A full-screen welcome with live headline figures, a 24-hour volume-by-hour strip, the top movers, and two action tiles: enter the dashboard, or trade on Phoenix. The headline figures include a **Net deposits · 30d** card (once the deposits index has data) that opens Accounts & deposits.
 
 ### 📊 Overview (`/dashboard`)
 

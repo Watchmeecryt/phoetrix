@@ -24,13 +24,15 @@ function HourBars({ points }: { points: { t: number; v: number }[] }) {
 export function Landing({ initial }: { initial: HomeMetrics }) {
   const { data } = useApi<HomeMetrics>('/api/home', { initial, every: 30000 });
   const h = data ?? initial;
+  const { data: dep } = useApi<{ indexed: number; total: number; last30: { net: number } }>('/api/deposits', { every: 300000 });
 
   const metrics = [
     { label: '24h volume', value: usd(h.volume24h) },
     { label: 'Open interest', value: usd(h.oiUsd) },
     { label: 'Active traders', value: h.activeTraders == null ? '—' : num(h.activeTraders, 0) },
     { label: '24h liquidations', value: usd(h.liquidations24h) },
-  ];
+    ...(dep && dep.indexed > 0 ? [{ label: 'Net deposits · 30d', value: usd(dep.last30.net), href: '/accounts' }] : []),
+  ] as { label: string; value: string; href?: string }[];
 
   return (
     <div className="landing">
@@ -74,7 +76,13 @@ export function Landing({ initial }: { initial: HomeMetrics }) {
           </div>
         </div>
         <div className="landing-metrics">
-          {metrics.map((c) => (
+          {metrics.map((c) => c.href ? (
+            <Link key={c.label} href={c.href} className="land-tile land-metric" title="Deposits minus withdrawals over the last 30 days. Opens Accounts & deposits.">
+              <div className="l">{c.label}</div>
+              <div className="v">{c.value}</div>
+              <span className="land-arrow" aria-hidden="true">↗</span>
+            </Link>
+          ) : (
             <div key={c.label} className="land-tile land-metric">
               <div className="l">{c.label}</div>
               <div className="v">{c.value}</div>

@@ -1,5 +1,5 @@
 import 'server-only';
-import { cached, extGet } from './cache';
+import { cached, dropCache, extGet } from './cache';
 import { getExchangeStats, getMarketVolumes } from './extra';
 import { getMarkets, loadLeadersPublic } from './phoenix';
 import { readJson, writeJson } from './store';
@@ -19,37 +19,59 @@ export const VOL_VENUES = [
   { id: 'bybit', name: 'Bybit', cg: ['bybit'], group: 'cex' },
 ] as const;
 
-function cgUrl(path: string) {
-  const key = process.env.COINGECKO_API_KEY;
-  return key ? { url: `https://pro-api.coingecko.com/api/v3${path}`, init: { headers: { 'x-cg-pro-api-key': key } } } : { url: `https://api.coingecko.com/api/v3${path}`, init: undefined };
-}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 async function cg<T>(path: string): Promise<T> {
-  const { url, init } = cgUrl(path);
-  return extGet<T>(url, init, 30000);
+  const key = process.env.COINGECKO_API_KEY;
+  const tries: { url: string; init?: RequestInit }[] = [];
+  if (key) tries.push({ url: `https://pro-api.coingecko.com/api/v3${path}`, init: { headers: { 'x-cg-pro-api-key': key } } });
+  tries.push({ url: `https://api.coingecko.com/api/v3${path}` }, { url: `https://api.coingecko.com/api/v3${path}` });
+  let err: unknown;
+  for (const t of tries) {
+    try { return await extGet<T>(t.url, t.init, 30000); } catch (e) { err = e; await sleep(2500); }
+  }
+  throw err;
 }
 
-/** Daily USD volume per venue: CoinGecko's 24h volume at 00:00 UTC (in BTC) is the previous UTC day. */
+const CG_FILE = 'growth-cgvol.json';
+const gC = globalThis as unknown as { __ptCg?: Record<string, Record<string, number>> };
+
+/** Daily USD volume per venue: CoinGecko's 24h volume at 00:00 UTC (in BTC) is the previous UTC day.
+ *  Kept on the volume and merged day by day, so a failed CoinGecko call never blanks a venue. */
 async function venueDaily(): Promise<Record<string, Record<string, number>>> {
   return cached('growth:cgvol', 6 * 3600_000, async () => {
-    const btc = await cg<{ prices: [number, number][] }>('/coins/bitcoin/market_chart?vs_currency=usd&days=365&interval=daily');
-    const px = new Map(btc.prices.map(([t, p]) => [utcDay(t), p]));
-    const out: Record<string, Record<string, number>> = {};
+    const store = (gC.__ptCg ??= readJson<Record<string, Record<string, number>>>(CG_FILE, {}));
+    let px = new Map<number, number>();
+    try {
+      const btc = await cg<{ prices: [number, number][] }>('/coins/bitcoin/market_chart?vs_currency=usd&days=365&interval=daily');
+      px = new Map(btc.prices.map(([t, p]) => [utcDay(t), p]));
+    } catch { /* keep stored data */ }
     for (const v of VOL_VENUES) {
-      const m: Record<string, number> = {};
+      if (!px.size) continue;
+      const parts: Record<string, number>[] = [];
       for (const id of v.cg) {
+        await sleep(1500);
         const rows = await cg<[number, string][]>(`/exchanges/${id}/volume_chart?days=365`).catch(() => [] as [number, string][]);
+        const fresh: Record<string, number> = {};
         for (const [t, b] of rows) {
           const day = utcDay(Number(t));
-          if (Number(t) !== day) continue; // daily points only
+          if (Number(t) !== day) continue;
           const p = px.get(day) ?? px.get(day - DAY);
           if (!p) continue;
           const d = day - DAY;
-          m[d] = (m[d] ?? 0) + Number(b) * p;
+          fresh[d] = (fresh[d] ?? 0) + Number(b) * p;
         }
+        parts.push(fresh);
       }
-      out[v.id] = m;
+      // Only update a day when every part of the venue came back (Lighter = main + Robinhood Chain).
+      if (parts.every((x) => Object.keys(x).length)) {
+        const m = (store[v.id] ??= {});
+        for (const d of Object.keys(parts[0])) m[d] = parts.reduce((acc, x) => acc + (x[d] ?? 0), 0);
+      }
     }
-    return out;
+    writeJson(CG_FILE, store);
+    // A new venue series changes the share rows, so recompute them.
+    dropCache('growth:volshare');
+    return store;
   });
 }
 
@@ -91,7 +113,6 @@ const OI_VENUES = [
   { id: 'aster', name: 'Aster', keys: ['Aster Perps'] },
   { id: 'lighter', name: 'Lighter', keys: ['Lighter Perps', 'Lighter Robinhood Perps'] },
   { id: 'variational', name: 'Variational', keys: ['Variational'] },
-  { id: 'jupiter', name: 'Jupiter Perps', keys: ['Jupiter Perpetual Exchange'] },
 ];
 
 export async function getOiShare() {
